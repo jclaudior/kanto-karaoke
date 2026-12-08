@@ -22,6 +22,7 @@ import {
   AlertTriangle,
   ArrowUpDown,
   Check,
+  ChevronDown,
   Disc3,
   Flame,
   GripVertical,
@@ -117,10 +118,15 @@ export function QueuePage() {
   const [seedingChurrasco, setSeedingChurrasco] = useState(false);
   const [clearingPlaylist, setClearingPlaylist] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [expandedItemId, setExpandedItemId] = useState<number | null>(null);
 
   const isAdmin = group.myRole === 'ADMIN';
   const canReorder = (isAdmin || group.settings.allowParticipantReorder) && queue.upcomingSongs.length > 1;
   const totalActiveSongs = queue.upcomingSongs.length + (queue.currentSong ? 1 : 0);
+
+  useEffect(() => {
+    setExpandedItemId(null);
+  }, [selectedMode]);
 
   // Detect live queue changes from others while user is in reorder mode
   useEffect(() => {
@@ -138,6 +144,7 @@ export function QueuePage() {
   );
 
   const enterReorderMode = () => {
+    setExpandedItemId(null);
     setDraftItems([...queue.upcomingSongs]);
     setDraftBaseVersion(queue.queueVersion);
     setConflictMessage(null);
@@ -532,81 +539,132 @@ export function QueuePage() {
         ) : (
           <div className="space-y-2.5">
             {queue.upcomingSongs.map((item, idx) => {
+              const canPlayNow = isAdmin || isPlaylist;
               const canRemove = isAdmin || item.requestedByUserId === user?.id;
+              const hasActions = canPlayNow || canRemove;
+              const isExpanded = expandedItemId === item.id;
+
               return (
                 <div
                   key={item.id}
-                  className={`flex items-center gap-3.5 rounded-2xl border p-3 transition-colors ${
-                    idx === 0
-                      ? 'border-fuchsia-500/30 bg-[#1B1726]'
-                      : 'border-white/[0.07] bg-[#161622]'
+                  className={`rounded-xl border transition-colors overflow-hidden ${
+                    isExpanded
+                      ? isPlaylist
+                        ? 'border-cyan-500/40 bg-[#18212C]'
+                        : 'border-violet-500/40 bg-[#1E192D]'
+                      : idx === 0
+                        ? isPlaylist
+                          ? 'border-cyan-500/25 bg-[#191F28]'
+                          : 'border-fuchsia-500/25 bg-[#1C1829]'
+                        : 'border-white/[0.06] bg-[#1C1C2A]/70'
                   }`}
                 >
-                  <div className="w-7 text-center shrink-0">
+                  <button
+                    type="button"
+                    disabled={!hasActions}
+                    onClick={() => {
+                      if (!hasActions) return;
+                      setExpandedItemId((prev) => (prev === item.id ? null : item.id));
+                    }}
+                    aria-expanded={hasActions ? isExpanded : undefined}
+                    className={`w-full flex items-center gap-3 p-2.5 sm:p-3 text-left transition-colors ${
+                      hasActions ? 'hover:bg-white/[0.03] cursor-pointer' : 'cursor-default'
+                    }`}
+                  >
                     <span
-                      className={`font-display text-base font-extrabold ${
-                        idx === 0 ? 'text-fuchsia-400' : 'text-zinc-500'
+                      className={`w-6 text-center font-display text-sm font-bold shrink-0 ${
+                        idx === 0
+                          ? isPlaylist
+                            ? 'text-cyan-400'
+                            : 'text-fuchsia-400'
+                          : 'text-zinc-500'
                       }`}
                     >
                       {idx + 1}
                     </span>
-                  </div>
 
-                  <img
-                    src={item.thumbnailUrl}
-                    alt={item.title}
-                    className="h-12 w-20 sm:h-14 sm:w-24 rounded-xl object-cover bg-black shrink-0"
-                  />
+                    <img
+                      src={item.thumbnailUrl}
+                      alt={item.title}
+                      className="h-11 w-16 sm:h-12 sm:w-20 rounded-lg object-cover bg-black shrink-0"
+                    />
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      {idx === 0 && (
-                        <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-fuchsia-300 shrink-0">
-                          Próxima
-                        </span>
-                      )}
-                      <p className="text-sm font-semibold text-white truncate">{item.title}</p>
-                    </div>
-                    <p className="text-xs text-zinc-400 truncate mt-1">
-                      Pedido por <span className="text-zinc-200 font-medium">{item.requestedByDisplayName}</span>
-                      {item.durationSeconds ? ` • ${formatDuration(item.durationSeconds)}` : ''}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {(isAdmin || isPlaylist) && (
-                      <button
-                        type="button"
-                        disabled={playingNowId === item.id}
-                        onClick={() => handlePlayNow(item)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border disabled:opacity-50 px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                          isPlaylist
-                            ? 'bg-cyan-500/15 hover:bg-cyan-500 text-cyan-200 hover:text-black border-cyan-500/35'
-                            : 'bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-black border-emerald-500/30'
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={`text-sm font-semibold text-white ${
+                          isExpanded ? 'leading-snug' : 'truncate'
                         }`}
-                        title="Tocar agora na TV"
-                        aria-label={`Tocar agora ${item.title}`}
                       >
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                        <span>
-                          {playingNowId === item.id ? 'Iniciando...' : 'Tocar agora'}
-                        </span>
-                      </button>
-                    )}
+                        {item.title}
+                      </p>
+                      <p className="text-xs text-zinc-400 truncate mt-0.5">
+                        {idx === 0 && (
+                          <span
+                            className={`font-semibold ${
+                              isPlaylist ? 'text-cyan-300' : 'text-fuchsia-300'
+                            }`}
+                          >
+                            Próxima •{' '}
+                          </span>
+                        )}
+                        {item.requestedByDisplayName}
+                        {item.channelTitle ? ` • ${item.channelTitle}` : ''}
+                        {item.durationSeconds ? ` • ${formatDuration(item.durationSeconds)}` : ''}
+                      </p>
+                    </div>
 
-                    {canRemove && (
-                      <button
-                        type="button"
-                        disabled={removingId === item.id}
-                        onClick={() => handleRemove(item)}
-                        className="p-2.5 rounded-xl text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                        title="Remover da fila"
-                        aria-label={`Remover ${item.title}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                    {hasActions && (
+                      <ChevronDown
+                        className={`h-4 w-4 text-zinc-500 shrink-0 transition-transform duration-200 ${
+                          isExpanded ? 'rotate-180 text-zinc-200' : ''
+                        }`}
+                      />
                     )}
-                  </div>
+                  </button>
+
+                  {isExpanded && hasActions && (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.07] bg-black/20 px-3 py-2.5">
+                      {canPlayNow && (
+                        <button
+                          type="button"
+                          disabled={playingNowId === item.id}
+                          onClick={() => {
+                            setExpandedItemId(null);
+                            handlePlayNow(item);
+                          }}
+                          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl border disabled:opacity-50 px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                            isPlaylist
+                              ? 'bg-cyan-500/15 hover:bg-cyan-500 text-cyan-200 hover:text-black border-cyan-500/35'
+                              : 'bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-black border-emerald-500/30'
+                          }`}
+                          title="Tocar agora na TV"
+                          aria-label={`Tocar agora ${item.title}`}
+                        >
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          <span>
+                            {playingNowId === item.id ? 'Iniciando...' : 'Tocar agora'}
+                          </span>
+                        </button>
+                      )}
+
+                      {canRemove && (
+                        <button
+                          type="button"
+                          disabled={removingId === item.id}
+                          onClick={() => {
+                            setExpandedItemId(null);
+                            handleRemove(item);
+                          }}
+                          className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 px-3.5 py-2 text-xs font-semibold text-rose-300 transition-colors cursor-pointer"
+                          title="Remover da fila"
+                          aria-label={`Remover ${item.title}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>{removingId === item.id ? 'Removendo...' : 'Remover'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
