@@ -137,8 +137,9 @@ public class QueueController {
     public QueueStateResponse clearQueue(
             @AuthenticationPrincipal KantoUserPrincipal principal,
             @PathVariable Long groupId,
-            @RequestParam(value = "mode", defaultValue = "KARAOKE") QueueMode mode
+            @RequestParam(value = "mode", defaultValue = "KARAOKE") QueueMode mode,
+            @RequestParam(value = "includeCurrent", defaultValue = "false") boolean includeCurrent
     ) {
-        return queueService.clearQueue(groupId, principal.getId(), mode);
+        return queueService.clearQueue(groupId, principal.getId(), mode, includeCurrent);
     }
 }

@@ -704,34 +704,55 @@ public class QueueService {
 
     @Transactional
     public QueueStateResponse clearQueue(Long groupId, Long userId, QueueMode mode) {
+        return clearQueue(groupId, userId, mode, false);
+    }
+
+    @Transactional
+    public QueueStateResponse clearQueue(Long groupId, Long userId, QueueMode mode, boolean includeCurrent) {
         QueueMode queueType = safeMode(mode);
-        GroupMember admin = authorizationService.requireAdmin(groupId, userId);
+        GroupMember actor = authorizationService.requireMembership(groupId, userId);
+        if (queueType == QueueMode.KARAOKE && actor.getRole() != GroupRole.ADMIN) {
+            throw ApiException.forbidden("Apenas administradores podem realizar esta ação.");
+        }
         KaraokeGroup group = lockGroup(groupId);
 
+        List<QueueItem> toRemove = new ArrayList<>();
+        if (includeCurrent) {
+            queueItemRepository.findCurrentPlaying(groupId, queueType).ifPresent(toRemove::add);
+        }
         List<QueueItem> waiting = queueItemRepository.findByGroupIdAndQueueTypeAndStatusOrdered(
                 groupId, queueType, QueueItemStatus.WAITING
         );
-        if (waiting.isEmpty()) {
+        toRemove.addAll(waiting);
+
+        if (toRemove.isEmpty()) {
             return buildQueueState(group, queueType);
         }
 
-        List<Map<String, Object>> before = waiting.stream().map(this::snapshotItem).toList();
-        for (QueueItem item : waiting) {
+        List<Map<String, Object>> before = toRemove.stream().map(this::snapshotItem).toList();
+        Instant now = Instant.now();
+        for (QueueItem item : toRemove) {
+            if (item.getStatus() == QueueItemStatus.PLAYING) {
+                item.setFinishedAt(now);
+            }
             item.setStatus(QueueItemStatus.REMOVED);
             item.setPosition(0);
         }
-        queueItemRepository.saveAll(waiting);
+        queueItemRepository.saveAll(toRemove);
 
         group.incrementQueueVersion();
         groupRepository.save(group);
 
-        String modeLabel = queueType == QueueMode.PLAYLIST ? "da Playlist" : "do Karaokê";
+        String modeLabel = queueType == QueueMode.PLAYLIST ? "a Playlist" : "a fila do Karaokê";
+        String summary = includeCurrent
+                ? actor.getUser().getDisplayName() + " esvaziou " + modeLabel + "."
+                : actor.getUser().getDisplayName() + " limpou a fila pendente " + (queueType == QueueMode.PLAYLIST ? "da Playlist" : "do Karaokê") + ".";
         auditLogService.record(
                 group,
-                admin.getUser(),
+                actor.getUser(),
                 AuditAction.QUEUE_CLEARED,
-                admin.getUser().getDisplayName() + " limpou a fila pendente " + modeLabel + ".",
-                waiting.size() + " música(s) pendente(s) removida(s).",
+                summary,
+                toRemove.size() + " música(s) removida(s).",
                 before,
                 List.of()
         );
@@ -743,8 +764,8 @@ public class QueueService {
                         "QUEUE_UPDATED",
                         groupId,
                         group.getQueueVersion(),
-                        admin.getUser().getDisplayName(),
-                        admin.getUser().getDisplayName() + " limpou a fila pendente " + modeLabel + ".",
+                        actor.getUser().getDisplayName(),
+                        summary,
                         state
                 )
         );

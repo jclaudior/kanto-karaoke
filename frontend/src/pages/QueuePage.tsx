@@ -115,9 +115,12 @@ export function QueuePage() {
   const [skipping, setSkipping] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [seedingChurrasco, setSeedingChurrasco] = useState(false);
+  const [clearingPlaylist, setClearingPlaylist] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   const isAdmin = group.myRole === 'ADMIN';
   const canReorder = (isAdmin || group.settings.allowParticipantReorder) && queue.upcomingSongs.length > 1;
+  const totalActiveSongs = queue.upcomingSongs.length + (queue.currentSong ? 1 : 0);
 
   // Detect live queue changes from others while user is in reorder mode
   useEffect(() => {
@@ -281,6 +284,20 @@ export function QueuePage() {
     }
   };
 
+  const handleConfirmClearPlaylist = async () => {
+    setClearingPlaylist(true);
+    try {
+      const updated = await api.queue.clear(group.id, 'PLAYLIST', true);
+      setQueue(updated);
+      setConfirmClearOpen(false);
+      notify('Playlist esvaziada com sucesso!', 'info');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Erro ao esvaziar playlist.', 'error');
+    } finally {
+      setClearingPlaylist(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -308,6 +325,17 @@ export function QueuePage() {
                 >
                   <Flame className="h-4 w-4" />
                   {seedingChurrasco ? 'Carregando...' : 'Playlist Churrasco'}
+                </button>
+              )}
+              {isPlaylist && totalActiveSongs > 0 && (
+                <button
+                  type="button"
+                  disabled={clearingPlaylist}
+                  onClick={() => setConfirmClearOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 px-4 py-2.5 text-sm font-semibold text-rose-300 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Esvaziar playlist
                 </button>
               )}
               {canReorder && (
@@ -585,6 +613,66 @@ export function QueuePage() {
           </div>
         )}
       </section>
+
+      {/* Confirm Clear Playlist Modal */}
+      {confirmClearOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="clear-playlist-title"
+          onClick={() => {
+            if (!clearingPlaylist) setConfirmClearOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-rose-500/30 bg-[#161622] p-6 shadow-2xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-400">
+                <AlertTriangle className="h-6 w-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 id="clear-playlist-title" className="font-display text-lg font-extrabold text-white">
+                  Esvaziar toda a playlist?
+                </h3>
+                <p className="text-sm text-zinc-300 leading-relaxed">
+                  Isso vai remover{' '}
+                  <span className="font-semibold text-white">
+                    {totalActiveSongs} música{totalActiveSongs === 1 ? '' : 's'}
+                  </span>{' '}
+                  da Playlist para todos no grupo
+                  {queue.currentSong ? ' (incluindo a que está tocando agora)' : ''}.
+                </p>
+                <p className="text-xs text-zinc-400">
+                  Tem certeza que deseja realizar esta ação?
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={clearingPlaylist}
+                onClick={() => setConfirmClearOpen(false)}
+                className="rounded-xl border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-50 px-4 py-2.5 text-sm font-semibold text-zinc-200 transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={clearingPlaylist}
+                onClick={handleConfirmClearPlaylist}
+                className="inline-flex items-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 px-4 py-2.5 text-sm font-bold text-white transition-colors cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4" />
+                {clearingPlaylist ? 'Esvaziando...' : 'Sim, esvaziar playlist'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

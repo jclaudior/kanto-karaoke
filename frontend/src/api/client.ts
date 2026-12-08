@@ -199,10 +199,13 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ reason }),
       }),
-    clear: (groupId: number, mode: QueueMode = 'KARAOKE') =>
-      request<QueueState>(`/api/groups/${groupId}/queue/clear?mode=${mode}`, {
-        method: 'DELETE',
-      }),
+    clear: (groupId: number, mode: QueueMode = 'KARAOKE', includeCurrent = false) =>
+      request<QueueState>(
+        `/api/groups/${groupId}/queue/clear?mode=${mode}&includeCurrent=${includeCurrent}`,
+        {
+          method: 'DELETE',
+        }
+      ),
   },
 
   audit: {
