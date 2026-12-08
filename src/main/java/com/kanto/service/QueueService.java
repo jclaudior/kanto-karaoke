@@ -133,6 +133,102 @@ public class QueueService {
     }
 
     @Transactional
+    public ImportPlaylistResponse importYouTubePlaylist(Long groupId, Long userId, String url, QueueMode mode) {
+        QueueMode queueType = safeMode(mode);
+        GroupMember member = authorizationService.requireMembership(groupId, userId);
+
+        List<YouTubeVideoResult> videos = youTubeSearchService.resolvePlaylistByUrl(groupId, userId, url, 50);
+        if (videos.isEmpty()) {
+            throw ApiException.badRequest("NO_EMBEDDABLE_VIDEOS", "Nenhum vídeo incorporável foi encontrado nesta playlist.");
+        }
+
+        KaraokeGroup group = lockGroup(groupId);
+        GroupSettings settings = settingsRepository.findByGroupId(groupId)
+                .orElseThrow(() -> ApiException.notFound("Configurações do grupo não encontradas."));
+
+        List<QueueItem> waiting = queueItemRepository.findByGroupIdAndQueueTypeAndStatusOrdered(
+                groupId, queueType, QueueItemStatus.WAITING
+        );
+        int nextPosition = waiting.size() + 1;
+
+        long userPending = queueItemRepository.countByGroupIdAndQueueTypeAndRequestedByIdAndStatus(
+                groupId, queueType, userId, QueueItemStatus.WAITING
+        );
+        int maxPerUser = settings.getMaxPendingSongsPerUser();
+
+        List<QueueItem> toSave = new ArrayList<>();
+        Set<String> seenInBatch = new HashSet<>();
+        int skipped = 0;
+
+        for (YouTubeVideoResult video : videos) {
+            if (maxPerUser > 0 && (userPending + toSave.size()) >= maxPerUser) {
+                skipped++;
+                continue;
+            }
+            if (!settings.isAllowDuplicateSongs()) {
+                boolean exists = seenInBatch.contains(video.videoId()) ||
+                        queueItemRepository.existsByGroupIdAndQueueTypeAndVideoIdAndStatusIn(
+                                groupId,
+                                queueType,
+                                video.videoId(),
+                                List.of(QueueItemStatus.WAITING, QueueItemStatus.PLAYING)
+                        );
+                if (exists) {
+                    skipped++;
+                    continue;
+                }
+            }
+            seenInBatch.add(video.videoId());
+
+            QueueItem item = new QueueItem();
+            item.setGroup(group);
+            item.setQueueType(queueType);
+            item.setVideoId(video.videoId());
+            item.setTitle(video.title().length() > 255 ? video.title().substring(0, 255) : video.title());
+            item.setThumbnailUrl(video.thumbnailUrl());
+            item.setChannelTitle(video.channelTitle().length() > 180 ? video.channelTitle().substring(0, 180) : video.channelTitle());
+            item.setDurationSeconds(video.durationSeconds());
+            item.setRequestedBy(member.getUser());
+            item.setPosition(nextPosition++);
+            item.setStatus(QueueItemStatus.WAITING);
+            toSave.add(item);
+        }
+
+        if (!toSave.isEmpty()) {
+            queueItemRepository.saveAll(toSave);
+            group.incrementQueueVersion();
+            groupRepository.save(group);
+
+            String modeLabel = queueType == QueueMode.PLAYLIST ? "na Playlist" : "no Karaokê";
+            auditLogService.record(
+                    group,
+                    member.getUser(),
+                    AuditAction.SONG_ADDED,
+                    member.getUser().getDisplayName() + " importou " + toSave.size() + " música(s) de uma playlist do YouTube " + modeLabel + ".",
+                    skipped > 0 ? skipped + " vídeo(s) ignorado(s) (duplicados ou limite)." : null,
+                    null,
+                    Map.of("addedCount", toSave.size(), "skippedCount", skipped, "queueType", queueType.name())
+            );
+        }
+
+        QueueStateResponse state = buildQueueState(group, queueType);
+        if (!toSave.isEmpty()) {
+            realtimeEventService.publishAfterCommit(
+                    groupId,
+                    RealtimeEvent.of(
+                            "QUEUE_UPDATED",
+                            groupId,
+                            group.getQueueVersion(),
+                            member.getUser().getDisplayName(),
+                            member.getUser().getDisplayName() + " importou " + toSave.size() + " música(s) do YouTube.",
+                            state
+                    )
+            );
+        }
+        return new ImportPlaylistResponse(toSave.size(), skipped, state);
+    }
+
+    @Transactional
     public QueueStateResponse seedChurrascoPlaylist(Long groupId, Long userId) {
         GroupMember member = authorizationService.requireMembership(groupId, userId);
         KaraokeGroup group = lockGroup(groupId);

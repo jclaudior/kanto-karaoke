@@ -46,6 +46,10 @@ export function SearchPage() {
   const isLikelyYouTubeUrl = (text: string) =>
     /(?:youtube\.com\/|youtu\.be\/)/i.test(text.trim());
 
+  const isYouTubePlaylistUrl = (text: string) =>
+    /youtube\.com\/playlist\?.*list=/i.test(text.trim()) ||
+    (/[?&]list=PL[a-zA-Z0-9_-]+/i.test(text.trim()) && !/youtu\.be\//i.test(text.trim()));
+
   const runSearch = useCallback(
     async (term: string) => {
       const cleaned = term.trim();
@@ -57,7 +61,24 @@ export function SearchPage() {
       setError(null);
       setHasSearched(true);
       try {
-        if (isLikelyYouTubeUrl(cleaned)) {
+        if (isYouTubePlaylistUrl(cleaned)) {
+          const res = await api.queue.importPlaylist(group.id, cleaned, selectedMode);
+          setQueue(res.queue);
+          setResults([]);
+          setHasSearched(false);
+          setQuery('');
+          setSearchParams({}, { replace: true });
+          if (res.addedCount > 0) {
+            notify(
+              `${res.addedCount} música(s) importada(s) da playlist do YouTube${
+                res.skippedCount > 0 ? ` (${res.skippedCount} ignorada(s))` : ''
+              }!`,
+              'success'
+            );
+          } else {
+            notify('Todas as músicas desta playlist já estão na fila ativa.', 'info');
+          }
+        } else if (isLikelyYouTubeUrl(cleaned)) {
           const resolved = await api.youtube.resolve(group.id, cleaned);
           setResults([resolved]);
         } else {
@@ -71,7 +92,7 @@ export function SearchPage() {
         setLoading(false);
       }
     },
-    [group.id, selectedMode]
+    [group.id, selectedMode, setQueue, setSearchParams, notify]
   );
 
   const handleAddByUrl = async (e: React.FormEvent) => {
@@ -81,6 +102,23 @@ export function SearchPage() {
     setResolvingUrl(true);
     setError(null);
     try {
+      if (isYouTubePlaylistUrl(cleaned)) {
+        const res = await api.queue.importPlaylist(group.id, cleaned, selectedMode);
+        setQueue(res.queue);
+        setYoutubeUrl('');
+        if (res.addedCount > 0) {
+          notify(
+            `${res.addedCount} música(s) importada(s) da playlist do YouTube${
+              res.skippedCount > 0 ? ` (${res.skippedCount} ignorada(s))` : ''
+            }!`,
+            'success'
+          );
+        } else {
+          notify('Todas as músicas desta playlist já estão na fila ativa.', 'info');
+        }
+        return;
+      }
+
       const video = await api.youtube.resolve(group.id, cleaned);
       const updated = await api.queue.add(
         group.id,
@@ -248,7 +286,7 @@ export function SearchPage() {
             type="url"
             value={youtubeUrl}
             onChange={(e) => setYoutubeUrl(e.target.value)}
-            placeholder="Ou cole o link do YouTube aqui (ex: https://youtu.be/...)"
+            placeholder="Ou cole o link de um vídeo ou playlist do YouTube (ex: youtube.com/playlist?list=...)"
             className="w-full rounded-xl border border-white/[0.1] bg-[#0D0D14] pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-fuchsia-500 focus:outline-none"
           />
         </div>
@@ -258,7 +296,11 @@ export function SearchPage() {
           className="inline-flex items-center justify-center gap-2 rounded-xl border border-fuchsia-500/35 bg-fuchsia-500/15 hover:bg-fuchsia-500/25 disabled:opacity-50 px-4 py-2.5 text-xs font-semibold text-fuchsia-200 transition-colors cursor-pointer shrink-0"
         >
           {resolvingUrl ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-          {resolvingUrl ? 'Adicionando...' : 'Adicionar por link'}
+          {resolvingUrl
+            ? 'Importando...'
+            : isYouTubePlaylistUrl(youtubeUrl)
+            ? 'Importar playlist'
+            : 'Adicionar por link'}
         </button>
       </form>
 

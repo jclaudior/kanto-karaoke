@@ -48,6 +48,17 @@ public class QueueController {
         return queueService.seedChurrascoPlaylist(groupId, principal.getId());
     }
 
+    @PostMapping("/import-playlist")
+    public ResponseEntity<ImportPlaylistResponse> importPlaylist(
+            @AuthenticationPrincipal KantoUserPrincipal principal,
+            @PathVariable Long groupId,
+            @RequestParam(value = "mode", defaultValue = "PLAYLIST") QueueMode mode,
+            @Valid @RequestBody ImportPlaylistRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(queueService.importYouTubePlaylist(groupId, principal.getId(), request.url(), mode));
+    }
+
     @DeleteMapping("/items/{itemId}")
     public QueueStateResponse removeItem(
             @AuthenticationPrincipal KantoUserPrincipal principal,

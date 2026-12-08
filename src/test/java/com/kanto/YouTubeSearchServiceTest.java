@@ -58,4 +58,16 @@ class YouTubeSearchServiceTest {
         assertThat(YouTubeSearchService.extractVideoId("https://example.com/not-youtube"))
                 .isNull();
     }
+
+    @Test
+    void extractPlaylistId_SupportsPlaylistUrls() {
+        assertThat(YouTubeSearchService.extractPlaylistId(
+                "https://youtube.com/playlist?list=PL5wl5yzGMF7eRbA49R1HbpTXjq2c1rTDL&si=d4m36Nv685_IXhrR"
+        )).isEqualTo("PL5wl5yzGMF7eRbA49R1HbpTXjq2c1rTDL");
+        assertThat(YouTubeSearchService.extractPlaylistId(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL5wl5yzGMF7eRbA49R1HbpTXjq2c1rTDL"
+        )).isEqualTo("PL5wl5yzGMF7eRbA49R1HbpTXjq2c1rTDL");
+        assertThat(YouTubeSearchService.extractPlaylistId("https://youtu.be/dQw4w9WgXcQ"))
+                .isNull();
+    }
 }

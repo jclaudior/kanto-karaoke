@@ -49,6 +49,18 @@ public final class QueueDtos {
             String reason
     ) {}
 
+    public record ImportPlaylistRequest(
+            @NotBlank(message = "Informe o link da playlist do YouTube.")
+            @Size(max = 500, message = "Link muito longo.")
+            String url
+    ) {}
+
+    public record ImportPlaylistResponse(
+            int addedCount,
+            int skippedCount,
+            QueueStateResponse queue
+    ) {}
+
     public record QueueItemResponse(
             Long id,
             Long groupId,

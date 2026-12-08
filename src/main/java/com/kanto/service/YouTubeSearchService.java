@@ -41,6 +41,7 @@ public class YouTubeSearchService {
             "(?:youtube\\.com/(?:watch\\?(?:.*&)?v=|embed/|shorts/|live/)|youtu\\.be/)([a-zA-Z0-9_-]{11})"
     );
     private static final Pattern RAW_VIDEO_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]{11}$");
+    private static final Pattern YOUTUBE_PLAYLIST_ID_PATTERN = Pattern.compile("[?&]list=([a-zA-Z0-9_-]{10,64})");
 
     private final GroupAuthorizationService authorizationService;
     private final RestClient restClient;
@@ -118,6 +119,99 @@ public class YouTubeSearchService {
             return matcher.group(1);
         }
         return null;
+    }
+
+    static String extractPlaylistId(String rawInput) {
+        if (rawInput == null) return null;
+        String trimmed = rawInput.trim();
+        if (trimmed.isEmpty()) return null;
+        var matcher = YOUTUBE_PLAYLIST_ID_PATTERN.matcher(trimmed);
+        if (matcher.find()) {
+            return matcher.group(1);
+        }
+        return null;
+    }
+
+    public List<YouTubeVideoResult> resolvePlaylistByUrl(Long groupId, Long userId, String rawUrl, int maxItems) {
+        authorizationService.requireMembership(groupId, userId);
+
+        String playlistId = extractPlaylistId(rawUrl);
+        if (playlistId == null) {
+            throw ApiException.badRequest(
+                    "INVALID_PLAYLIST_URL",
+                    "Link de playlist do YouTube inválido. Cole um link como https://youtube.com/playlist?list=..."
+            );
+        }
+
+        if (!isConfigured()) {
+            throw ApiException.serviceUnavailable(
+                    "YOUTUBE_NOT_CONFIGURED",
+                    "A chave YOUTUBE_API_KEY precisa estar configurada no servidor para importar playlists do YouTube."
+            );
+        }
+
+        int limit = Math.max(1, Math.min(maxItems, 50));
+        URI uri = UriComponentsBuilder.fromUriString(apiBaseUrl + "/playlistItems")
+                .queryParam("part", "snippet,contentDetails")
+                .queryParam("playlistId", playlistId)
+                .queryParam("maxResults", limit)
+                .queryParam("key", apiKey)
+                .build()
+                .encode()
+                .toUri();
+
+        JsonNode root = executeYouTubeGet(uri);
+        JsonNode itemsNode = root.path("items");
+        if (!itemsNode.isArray() || itemsNode.isEmpty()) {
+            throw ApiException.notFound("Nenhum vídeo público encontrado nesta playlist do YouTube.");
+        }
+
+        List<SnippetHolder> snippets = new ArrayList<>();
+        for (JsonNode item : itemsNode) {
+            JsonNode snippet = item.path("snippet");
+            String videoId = item.path("contentDetails").path("videoId").asString("");
+            if (videoId.isBlank()) {
+                videoId = snippet.path("resourceId").path("videoId").asString("");
+            }
+            if (videoId.isBlank()) continue;
+
+            String title = HtmlUtils.htmlUnescape(snippet.path("title").asString(""));
+            if (title.isBlank() || "Private video".equalsIgnoreCase(title) || "Deleted video".equalsIgnoreCase(title)) {
+                continue;
+            }
+            String channel = HtmlUtils.htmlUnescape(
+                    snippet.path("videoOwnerChannelTitle").asString(
+                            snippet.path("channelTitle").asString("Canal YouTube")
+                    )
+            );
+            String thumb = pickThumbnail(snippet.path("thumbnails"), videoId);
+            snippets.add(new SnippetHolder(videoId, title, channel, thumb));
+        }
+
+        if (snippets.isEmpty()) {
+            throw ApiException.notFound("Os vídeos desta playlist estão privados ou indisponíveis.");
+        }
+
+        Map<String, VideoMeta> detailsMap = fetchVideoDetails(
+                snippets.stream().map(SnippetHolder::videoId).collect(Collectors.joining(","))
+        );
+
+        List<YouTubeVideoResult> results = new ArrayList<>();
+        for (SnippetHolder s : snippets) {
+            VideoMeta meta = detailsMap.get(s.videoId());
+            if (meta != null && !meta.embeddable()) {
+                continue;
+            }
+            results.add(new YouTubeVideoResult(
+                    s.videoId(),
+                    s.title(),
+                    s.channelTitle(),
+                    s.thumbnailUrl(),
+                    meta != null ? meta.durationSeconds() : null,
+                    meta == null || meta.embeddable()
+            ));
+        }
+        return results;
     }
 
     private YouTubeVideoResult fetchSingleVideoFromApi(String videoId) {

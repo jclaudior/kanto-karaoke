@@ -152,6 +152,14 @@ export const api = {
       request<QueueState>(`/api/groups/${groupId}/queue/seed-churrasco`, {
         method: 'POST',
       }),
+    importPlaylist: (groupId: number, url: string, mode: QueueMode = 'PLAYLIST') =>
+      request<{ addedCount: number; skippedCount: number; queue: QueueState }>(
+        `/api/groups/${groupId}/queue/import-playlist?mode=${mode}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ url }),
+        }
+      ),
     remove: (groupId: number, itemId: number) =>
       request<QueueState>(`/api/groups/${groupId}/queue/items/${itemId}`, {
         method: 'DELETE',
