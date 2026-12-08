@@ -95,6 +95,15 @@ export function SearchPage() {
     [group.id, selectedMode, setQueue, setSearchParams, notify]
   );
 
+  const findAddedPosition = (updatedQueue: typeof queue, videoId: string): number | null => {
+    for (let i = updatedQueue.upcomingSongs.length - 1; i >= 0; i--) {
+      if (updatedQueue.upcomingSongs[i].videoId === videoId) {
+        return i + 1;
+      }
+    }
+    return null;
+  };
+
   const handleAddByUrl = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = youtubeUrl.trim();
@@ -134,8 +143,11 @@ export function SearchPage() {
       setQueue(updated);
       setAddedIds((prev) => new Set(prev).add(video.videoId));
       setYoutubeUrl('');
+      const pos = findAddedPosition(updated, video.videoId);
       notify(
-        `"${video.title}" adicionada ${isPlaylist ? 'à Playlist' : 'à fila do Karaokê'}!`,
+        pos !== null
+          ? `"${video.title}" adicionada na ${pos}ª posição ${isPlaylist ? 'da Playlist' : 'da fila do Karaokê'}!`
+          : `"${video.title}" adicionada ${isPlaylist ? 'à Playlist' : 'à fila do Karaokê'}!`,
         'success'
       );
     } catch (err) {
@@ -177,8 +189,11 @@ export function SearchPage() {
       );
       setQueue(updated);
       setAddedIds((prev) => new Set(prev).add(video.videoId));
+      const pos = findAddedPosition(updated, video.videoId);
       notify(
-        `"${video.title}" adicionada ${isPlaylist ? 'à Playlist' : 'à fila do Karaokê'}!`,
+        pos !== null
+          ? `"${video.title}" adicionada na ${pos}ª posição ${isPlaylist ? 'da Playlist' : 'da fila do Karaokê'}!`
+          : `"${video.title}" adicionada ${isPlaylist ? 'à Playlist' : 'à fila do Karaokê'}!`,
         'success'
       );
     } catch (err) {
@@ -544,10 +559,21 @@ export function SearchPage() {
                     {isAdding ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : alreadyInQueue || justAdded ? (
-                      <>
-                        <Check className="h-4 w-4" />
-                        <span className="hidden sm:inline">Na fila</span>
-                      </>
+                      (() => {
+                        const isPlayingNow = queue.currentSong?.videoId === video.videoId;
+                        const pos = findAddedPosition(queue, video.videoId);
+                        const label = isPlayingNow
+                          ? 'Tocando'
+                          : pos !== null
+                            ? `${pos}ª na fila`
+                            : 'Na fila';
+                        return (
+                          <>
+                            <Check className="h-4 w-4" />
+                            <span>{label}</span>
+                          </>
+                        );
+                      })()
                     ) : (
                       <>
                         <Plus className="h-4 w-4" />
