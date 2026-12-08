@@ -10,6 +10,8 @@ spring:
       enabled: false
   datasource:
     hikari:
-      maximum-pool-size: 10
-      minimum-idle: 2
-      connection-timeout: 20000
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-timeout: 30000
+      keepalive-time: 30000
+      max-lifetime: 600000
