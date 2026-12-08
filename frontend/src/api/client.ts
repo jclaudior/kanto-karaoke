@@ -1,0 +1,204 @@
+import type {
+  AuditAction,
+  AuditLogEntry,
+  GroupDetail,
+  GroupMember,
+  GroupRole,
+  GroupSettings,
+  GroupSummary,
+  QueueState,
+  User,
+  YouTubeSearchResponse,
+  YouTubeVideoResult,
+} from '../types/api';
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  metadata?: Record<string, unknown>;
+
+  constructor(status: number, code: string, message: string, metadata?: Record<string, unknown>) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.metadata = metadata;
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const response = await fetch(path, {
+    ...init,
+    headers,
+    credentials: 'include',
+  });
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : null;
+
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      data?.code ?? 'API_ERROR',
+      data?.message ?? 'Erro ao comunicar com o servidor.',
+      data?.metadata
+    );
+  }
+
+  return data as T;
+}
+
+export const api = {
+  auth: {
+    register: (displayName: string, username: string, password: string) =>
+      request<User>('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ displayName, username, password }),
+      }),
+    login: (username: string, password: string) =>
+      request<User>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      }),
+    logout: () => request<{ status: string }>('/api/auth/logout', { method: 'POST' }),
+    me: () => request<User>('/api/auth/me'),
+    updateProfile: (displayName: string) =>
+      request<User>('/api/auth/profile', {
+        method: 'PUT',
+        body: JSON.stringify({ displayName }),
+      }),
+  },
+
+  groups: {
+    list: () => request<GroupSummary[]>('/api/groups'),
+    create: (name: string) =>
+      request<GroupDetail>('/api/groups', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+      }),
+    join: (inviteCode: string) =>
+      request<GroupDetail>('/api/groups/join', {
+        method: 'POST',
+        body: JSON.stringify({ inviteCode }),
+      }),
+    get: (groupId: number) => request<GroupDetail>(`/api/groups/${groupId}`),
+    update: (groupId: number, name: string) =>
+      request<GroupDetail>(`/api/groups/${groupId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ name }),
+      }),
+    members: (groupId: number) => request<GroupMember[]>(`/api/groups/${groupId}/members`),
+    updateMemberRole: (groupId: number, memberUserId: number, role: GroupRole) =>
+      request<GroupMember>(`/api/groups/${groupId}/members/${memberUserId}/role`, {
+        method: 'PUT',
+        body: JSON.stringify({ role }),
+      }),
+    removeMember: (groupId: number, memberUserId: number) =>
+      request<void>(`/api/groups/${groupId}/members/${memberUserId}`, {
+        method: 'DELETE',
+      }),
+    updateSettings: (groupId: number, settings: GroupSettings) =>
+      request<GroupSettings>(`/api/groups/${groupId}/settings`, {
+        method: 'PUT',
+        body: JSON.stringify(settings),
+      }),
+  },
+
+  youtube: {
+    status: () => request<{ configured: boolean }>('/api/youtube/status'),
+    search: (groupId: number, query: string) =>
+      request<YouTubeSearchResponse>(
+        `/api/groups/${groupId}/youtube/search?q=${encodeURIComponent(query)}`
+      ),
+    resolve: (groupId: number, url: string) =>
+      request<YouTubeVideoResult>(
+        `/api/groups/${groupId}/youtube/resolve?url=${encodeURIComponent(url)}`
+      ),
+  },
+
+  queue: {
+    get: (groupId: number) => request<QueueState>(`/api/groups/${groupId}/queue`),
+    add: (
+      groupId: number,
+      item: {
+        videoId: string;
+        title: string;
+        thumbnailUrl: string;
+        channelTitle: string;
+        durationSeconds?: number | null;
+      }
+    ) =>
+      request<QueueState>(`/api/groups/${groupId}/queue/items`, {
+        method: 'POST',
+        body: JSON.stringify(item),
+      }),
+    remove: (groupId: number, itemId: number) =>
+      request<QueueState>(`/api/groups/${groupId}/queue/items/${itemId}`, {
+        method: 'DELETE',
+      }),
+    reorder: (groupId: number, expectedVersion: number, orderedItemIds: number[]) =>
+      request<QueueState>(`/api/groups/${groupId}/queue/reorder`, {
+        method: 'PUT',
+        body: JSON.stringify({ expectedVersion, orderedItemIds }),
+      }),
+    start: (groupId: number) =>
+      request<QueueState>(`/api/groups/${groupId}/queue/start`, {
+        method: 'POST',
+      }),
+    finish: (groupId: number, itemId: number) =>
+      request<QueueState>(`/api/groups/${groupId}/queue/items/${itemId}/finish`, {
+        method: 'POST',
+      }),
+    skip: (groupId: number) =>
+      request<QueueState>(`/api/groups/${groupId}/queue/skip`, {
+        method: 'POST',
+      }),
+    restart: (groupId: number) =>
+      request<QueueState>(`/api/groups/${groupId}/queue/restart`, {
+        method: 'POST',
+      }),
+    playNow: (groupId: number, itemId: number) =>
+      request<QueueState>(`/api/groups/${groupId}/queue/items/${itemId}/play-now`, {
+        method: 'POST',
+      }),
+    reportError: (groupId: number, itemId: number, reason: string) =>
+      request<QueueState>(`/api/groups/${groupId}/queue/items/${itemId}/error`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }),
+    clear: (groupId: number) =>
+      request<QueueState>(`/api/groups/${groupId}/queue/clear`, {
+        method: 'DELETE',
+      }),
+  },
+
+  audit: {
+    list: (
+      groupId: number,
+      filters?: {
+        userId?: number;
+        action?: AuditAction | '';
+        from?: string;
+        to?: string;
+        limit?: number;
+      }
+    ) => {
+      const params = new URLSearchParams();
+      if (filters?.userId) params.set('userId', String(filters.userId));
+      if (filters?.action) params.set('action', filters.action);
+      if (filters?.from) params.set('from', filters.from);
+      if (filters?.to) params.set('to', filters.to);
+      if (filters?.limit) params.set('limit', String(filters.limit));
+      const qs = params.toString();
+      return request<AuditLogEntry[]>(`/api/groups/${groupId}/audit${qs ? `?${qs}` : ''}`);
+    },
+  },
+};

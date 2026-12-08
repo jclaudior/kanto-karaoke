@@ -1,0 +1,15 @@
+package com.kanto.domain;
+
+public enum AuditAction {
+    SONG_ADDED,
+    SONG_REMOVED,
+    QUEUE_REORDERED,
+    SONG_SKIPPED,
+    PLAYBACK_STARTED,
+    PLAYBACK_FINISHED,
+    PLAYBACK_ERROR,
+    QUEUE_CLEARED,
+    SETTINGS_UPDATED,
+    MEMBER_REMOVED,
+    MEMBER_ROLE_CHANGED
+}

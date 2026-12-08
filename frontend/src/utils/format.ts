@@ -1,0 +1,51 @@
+import type { AuditAction } from '../types/api';
+
+export function formatDuration(seconds: number | null | undefined): string {
+  if (!seconds || seconds <= 0) return '--:--';
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+export function formatDateTime(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
+export function formatTimeOnly(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
+export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
+  SONG_ADDED: 'Música adicionada',
+  SONG_REMOVED: 'Música removida',
+  QUEUE_REORDERED: 'Fila reorganizada',
+  SONG_SKIPPED: 'Música pulada',
+  PLAYBACK_STARTED: 'Reprodução iniciada',
+  PLAYBACK_FINISHED: 'Reprodução finalizada',
+  PLAYBACK_ERROR: 'Erro de reprodução',
+  QUEUE_CLEARED: 'Fila limpa',
+  SETTINGS_UPDATED: 'Configurações alteradas',
+  MEMBER_REMOVED: 'Participante removido',
+  MEMBER_ROLE_CHANGED: 'Permissão alterada',
+};

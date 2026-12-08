@@ -1,0 +1,299 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { AuthProvider } from '../context/AuthContext';
+import { ToastProvider } from '../context/ToastContext';
+import { AuthPage } from '../pages/AuthPage';
+import { GroupLayout } from '../components/GroupLayout';
+import { SearchPage } from '../pages/SearchPage';
+import { QueuePage } from '../pages/QueuePage';
+
+// Mock STOMP client for unit tests
+vi.mock('@stomp/stompjs', () => {
+  return {
+    Client: class {
+      activate() {}
+      deactivate() {}
+      subscribe() {
+        return { unsubscribe() {} };
+      }
+    },
+  };
+});
+
+function mockJsonResponse(body: unknown, status = 200) {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  );
+}
+
+describe('KANTO Frontend Flows', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('allows user to login on AuthPage', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/me')) {
+        return mockJsonResponse({ code: 'UNAUTHORIZED', message: 'Não autenticado' }, 401);
+      }
+      if (url.endsWith('/api/auth/login')) {
+        return mockJsonResponse({
+          id: 1,
+          username: 'joao',
+          displayName: 'João',
+          createdAt: '2026-12-07T20:00:00Z',
+        });
+      }
+      return mockJsonResponse([]);
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <ToastProvider>
+          <AuthProvider>
+            <Routes>
+              <Route path="/login" element={<AuthPage />} />
+              <Route path="/" element={<div>HOME_OK</div>} />
+            </Routes>
+          </AuthProvider>
+        </ToastProvider>
+      </MemoryRouter>
+    );
+
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/identificador de usuário/i), 'joao');
+    await user.type(screen.getByLabelText(/senha/i), 'senha123');
+    await user.click(screen.getByRole('button', { name: /entrar no kanto/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('HOME_OK')).toBeInTheDocument();
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/auth/login',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('searches YouTube on submit and adds song to queue', async () => {
+    const groupDetail = {
+      id: 10,
+      name: 'Festa de Sábado',
+      slug: 'festa-de-sabado',
+      inviteCode: 'ABC123',
+      adminUserId: 1,
+      adminDisplayName: 'João',
+      myRole: 'ADMIN',
+      queueVersion: 1,
+      memberCount: 2,
+      pendingSongsCount: 0,
+      settings: {
+        maxPendingSongsPerUser: 2,
+        allowDuplicateSongs: false,
+        allowParticipantReorder: true,
+      },
+      shareUrl: 'http://localhost:8080/?invite=ABC123',
+      createdAt: '2026-12-07T20:00:00Z',
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/me')) {
+        return mockJsonResponse({ id: 1, username: 'joao', displayName: 'João', createdAt: '2026-12-07T20:00:00Z' });
+      }
+      if (url.endsWith('/api/groups/10')) return mockJsonResponse(groupDetail);
+      if (url.endsWith('/api/groups/10/members')) return mockJsonResponse([]);
+      if (url.endsWith('/api/groups/10/queue')) {
+        return mockJsonResponse({ groupId: 10, queueVersion: 1, currentSong: null, upcomingSongs: [], totalPending: 0 });
+      }
+      if (url.includes('/api/groups/10/youtube/search')) {
+        return mockJsonResponse({
+          query: 'Evidências karaokê',
+          cached: false,
+          items: [
+            {
+              videoId: 'vid_evidencias',
+              title: 'Evidências - Chitãozinho e Xororó (Karaokê)',
+              channelTitle: 'Karaokê Brasil',
+              thumbnailUrl: 'https://i.ytimg.com/vi/vid_evidencias/mqdefault.jpg',
+              durationSeconds: 279,
+              embeddable: true,
+            },
+          ],
+        });
+      }
+      if (url.endsWith('/api/groups/10/queue/items') && init?.method === 'POST') {
+        return mockJsonResponse(
+          {
+            groupId: 10,
+            queueVersion: 2,
+            currentSong: null,
+            upcomingSongs: [
+              {
+                id: 50,
+                groupId: 10,
+                videoId: 'vid_evidencias',
+                title: 'Evidências - Chitãozinho e Xororó (Karaokê)',
+                thumbnailUrl: 'https://i.ytimg.com/vi/vid_evidencias/mqdefault.jpg',
+                channelTitle: 'Karaokê Brasil',
+                durationSeconds: 279,
+                requestedByUserId: 1,
+                requestedByDisplayName: 'João',
+                position: 1,
+                status: 'WAITING',
+                errorReason: null,
+                createdAt: '2026-12-07T20:01:00Z',
+                startedAt: null,
+                finishedAt: null,
+              },
+            ],
+            totalPending: 1,
+          },
+          201
+        );
+      }
+      return mockJsonResponse({});
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/groups/10/search']}>
+        <ToastProvider>
+          <AuthProvider>
+            <Routes>
+              <Route path="/groups/:groupId" element={<GroupLayout />}>
+                <Route path="search" element={<SearchPage />} />
+              </Route>
+            </Routes>
+          </AuthProvider>
+        </ToastProvider>
+      </MemoryRouter>
+    );
+
+    const user = userEvent.setup();
+    const input = await screen.findByPlaceholderText(/evidências/i);
+    await user.type(input, 'Evidências karaokê');
+    await user.click(screen.getByRole('button', { name: /pesquisar/i }));
+
+    expect(await screen.findByText(/Evidências - Chitãozinho e Xororó/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^adicionar$/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /na fila/i })).toBeInTheDocument();
+    });
+  });
+
+  it('displays queue, enters reorder mode with drag handles and confirms save', async () => {
+    const groupDetail = {
+      id: 10,
+      name: 'Festa de Sábado',
+      slug: 'festa-de-sabado',
+      inviteCode: 'ABC123',
+      adminUserId: 1,
+      adminDisplayName: 'João',
+      myRole: 'PARTICIPANT',
+      queueVersion: 3,
+      memberCount: 2,
+      pendingSongsCount: 2,
+      settings: {
+        maxPendingSongsPerUser: 2,
+        allowDuplicateSongs: false,
+        allowParticipantReorder: true,
+      },
+      shareUrl: 'http://localhost:8080/?invite=ABC123',
+      createdAt: '2026-12-07T20:00:00Z',
+    };
+
+    const queueState = {
+      groupId: 10,
+      queueVersion: 3,
+      currentSong: null,
+      upcomingSongs: [
+        {
+          id: 101,
+          groupId: 10,
+          videoId: 'vid_1',
+          title: 'Evidências',
+          thumbnailUrl: 'https://i.ytimg.com/vi/vid_1/mqdefault.jpg',
+          channelTitle: 'Canal 1',
+          durationSeconds: 240,
+          requestedByUserId: 1,
+          requestedByDisplayName: 'João',
+          position: 1,
+          status: 'WAITING',
+          errorReason: null,
+          createdAt: '2026-12-07T20:00:00Z',
+          startedAt: null,
+          finishedAt: null,
+        },
+        {
+          id: 102,
+          groupId: 10,
+          videoId: 'vid_2',
+          title: 'Anna Júlia',
+          thumbnailUrl: 'https://i.ytimg.com/vi/vid_2/mqdefault.jpg',
+          channelTitle: 'Canal 2',
+          durationSeconds: 210,
+          requestedByUserId: 2,
+          requestedByDisplayName: 'Daniela',
+          position: 2,
+          status: 'WAITING',
+          errorReason: null,
+          createdAt: '2026-12-07T20:01:00Z',
+          startedAt: null,
+          finishedAt: null,
+        },
+      ],
+      totalPending: 2,
+    };
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/me')) {
+        return mockJsonResponse({ id: 2, username: 'daniela', displayName: 'Daniela', createdAt: '2026-12-07T20:00:00Z' });
+      }
+      if (url.endsWith('/api/groups/10')) return mockJsonResponse(groupDetail);
+      if (url.endsWith('/api/groups/10/members')) return mockJsonResponse([]);
+      if (url.endsWith('/api/groups/10/queue')) return mockJsonResponse(queueState);
+      if (url.endsWith('/api/groups/10/queue/reorder') && init?.method === 'PUT') {
+        return mockJsonResponse({ ...queueState, queueVersion: 4 });
+      }
+      return mockJsonResponse({});
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/groups/10/queue']}>
+        <ToastProvider>
+          <AuthProvider>
+            <Routes>
+              <Route path="/groups/:groupId" element={<GroupLayout />}>
+                <Route path="queue" element={<QueuePage />} />
+              </Route>
+            </Routes>
+          </AuthProvider>
+        </ToastProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Evidências')).toBeInTheDocument();
+    expect(screen.getByText('Anna Júlia')).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /organizar fila/i }));
+
+    expect(screen.getByRole('button', { name: /arrastar evidências/i })).toBeInTheDocument();
+    const saveBtn = screen.getByRole('button', { name: /salvar nova ordem/i });
+    await user.click(saveBtn);
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/groups/10/queue/reorder',
+        expect.objectContaining({ method: 'PUT' })
+      );
+    });
+  });
+});
