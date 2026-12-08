@@ -477,13 +477,16 @@ public class QueueService {
 
     @Transactional
     public QueueStateResponse playNow(Long groupId, Long userId, Long itemId) {
-        GroupMember admin = authorizationService.requireAdmin(groupId, userId);
+        GroupMember actor = authorizationService.requireMembership(groupId, userId);
         KaraokeGroup group = lockGroup(groupId);
 
         QueueItem target = queueItemRepository.findByIdAndGroupId(itemId, groupId)
                 .orElseThrow(() -> ApiException.notFound("Música não encontrada na fila."));
 
         QueueMode queueType = target.getQueueType();
+        if (queueType == QueueMode.KARAOKE && actor.getRole() != GroupRole.ADMIN) {
+            throw ApiException.forbidden("Apenas administradores podem realizar esta ação.");
+        }
 
         if (target.getStatus() == QueueItemStatus.PLAYING) {
             return buildQueueState(group, queueType);
@@ -502,9 +505,9 @@ public class QueueService {
 
             auditLogService.record(
                     group,
-                    admin.getUser(),
+                    actor.getUser(),
                     AuditAction.SONG_SKIPPED,
-                    admin.getUser().getDisplayName() + " pulou \"" + current.getTitle() + "\" para tocar \"" + target.getTitle() + "\".",
+                    actor.getUser().getDisplayName() + " pulou \"" + current.getTitle() + "\" para tocar \"" + target.getTitle() + "\".",
                     "Solicitada por " + current.getRequestedBy().getDisplayName() + ".",
                     beforeCurrent,
                     snapshotItem(current)
@@ -523,9 +526,9 @@ public class QueueService {
 
         auditLogService.record(
                 group,
-                admin.getUser(),
+                actor.getUser(),
                 AuditAction.PLAYBACK_STARTED,
-                admin.getUser().getDisplayName() + " colocou \"" + target.getTitle() + "\" para tocar agora.",
+                actor.getUser().getDisplayName() + " colocou \"" + target.getTitle() + "\" para tocar agora.",
                 "Solicitada por " + target.getRequestedBy().getDisplayName() + ".",
                 beforeTarget,
                 snapshotItem(target)
@@ -538,7 +541,7 @@ public class QueueService {
                         "SONG_STARTED",
                         groupId,
                         group.getQueueVersion(),
-                        admin.getUser().getDisplayName(),
+                        actor.getUser().getDisplayName(),
                         "Tocando agora: \"" + target.getTitle() + "\".",
                         state
                 )

@@ -546,17 +546,21 @@ export function QueuePage() {
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {isAdmin && (
+                    {(isAdmin || isPlaylist) && (
                       <button
                         type="button"
                         disabled={playingNowId === item.id}
                         onClick={() => handlePlayNow(item)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-black border border-emerald-500/30 disabled:opacity-50 px-3 py-2 text-xs font-semibold transition-colors cursor-pointer"
+                        className={`inline-flex items-center gap-1.5 rounded-xl border disabled:opacity-50 px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                          isPlaylist
+                            ? 'bg-cyan-500/15 hover:bg-cyan-500 text-cyan-200 hover:text-black border-cyan-500/35'
+                            : 'bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-black border-emerald-500/30'
+                        }`}
                         title="Tocar agora na TV"
                         aria-label={`Tocar agora ${item.title}`}
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
-                        <span className="hidden sm:inline">
+                        <span>
                           {playingNowId === item.id ? 'Iniciando...' : 'Tocar agora'}
                         </span>
                       </button>

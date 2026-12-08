@@ -10,6 +10,7 @@ import {
   Link2,
   Loader2,
   Music2,
+  Play,
   Plus,
   Search,
   Sparkles,
@@ -34,6 +35,7 @@ export function SearchPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [addingId, setAddingId] = useState<string | null>(null);
+  const [playingNowVideoId, setPlayingNowVideoId] = useState<string | null>(null);
   const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
 
   const [youtubeUrl, setYoutubeUrl] = useState('');
@@ -145,6 +147,41 @@ export function SearchPage() {
       notify(err instanceof ApiError ? err.message : 'Não foi possível adicionar a música.', 'error');
     } finally {
       setAddingId(null);
+    }
+  };
+
+  const handlePlayNowFromSearch = async (video: YouTubeVideoResult) => {
+    setPlayingNowVideoId(video.videoId);
+    try {
+      const existing = queue.upcomingSongs.find((s) => s.videoId === video.videoId);
+      let targetItemId = existing?.id;
+
+      if (!targetItemId) {
+        const afterAdd = await api.queue.add(
+          group.id,
+          {
+            videoId: video.videoId,
+            title: video.title,
+            thumbnailUrl: video.thumbnailUrl,
+            channelTitle: video.channelTitle,
+            durationSeconds: video.durationSeconds,
+          },
+          selectedMode
+        );
+        setQueue(afterAdd);
+        targetItemId = afterAdd.upcomingSongs.find((s) => s.videoId === video.videoId)?.id;
+      }
+
+      if (targetItemId) {
+        const afterPlay = await api.queue.playNow(group.id, targetItemId);
+        setQueue(afterPlay);
+        setAddedIds((prev) => new Set(prev).add(video.videoId));
+        notify(`Tocando agora na Playlist: "${video.title}"!`, 'success');
+      }
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Não foi possível tocar esta música agora.', 'error');
+    } finally {
+      setPlayingNowVideoId(null);
     }
   };
 
@@ -432,30 +469,51 @@ export function SearchPage() {
                   <p className="text-xs text-zinc-400 truncate">{video.channelTitle}</p>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={isAdding || alreadyInQueue}
-                  onClick={() => handleAdd(video)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-all cursor-pointer ${
-                    alreadyInQueue || justAdded
-                      ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                      : 'bg-[#7C3AED] hover:bg-[#6D28D9] text-white'
-                  } disabled:cursor-not-allowed`}
-                >
-                  {isAdding ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : alreadyInQueue || justAdded ? (
-                    <>
-                      <Check className="h-4 w-4" />
-                      <span className="hidden sm:inline">Na fila</span>
-                    </>
-                  ) : (
-                    <>
-                      <Plus className="h-4 w-4" />
-                      <span>Adicionar</span>
-                    </>
+                <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1.5 shrink-0">
+                  {isPlaylist && (
+                    <button
+                      type="button"
+                      disabled={playingNowVideoId === video.videoId || isAdding}
+                      onClick={() => handlePlayNowFromSearch(video)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/15 hover:bg-cyan-500 text-cyan-200 hover:text-black disabled:opacity-50 px-3 py-2.5 text-xs font-semibold transition-all cursor-pointer"
+                      title="Colocar no topo e tocar agora na TV"
+                    >
+                      {playingNowVideoId === video.videoId ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                      )}
+                      <span>Tocar agora</span>
+                    </button>
                   )}
-                </button>
+
+                  <button
+                    type="button"
+                    disabled={isAdding || alreadyInQueue}
+                    onClick={() => handleAdd(video)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-all cursor-pointer ${
+                      alreadyInQueue || justAdded
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        : isPlaylist
+                        ? 'bg-[#0891B2] hover:bg-[#0E7490] text-white'
+                        : 'bg-[#7C3AED] hover:bg-[#6D28D9] text-white'
+                    } disabled:cursor-not-allowed`}
+                  >
+                    {isAdding ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : alreadyInQueue || justAdded ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        <span className="hidden sm:inline">Na fila</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="h-4 w-4" />
+                        <span>Adicionar</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             );
           })}
