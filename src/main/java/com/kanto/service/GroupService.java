@@ -74,6 +74,8 @@ public class GroupService {
         settings.setAllowDuplicateSongs(false);
         settings.setAllowParticipantReorder(true);
         settings.setSongTransitionSeconds(10);
+        settings.setActiveMode(QueueMode.KARAOKE);
+        settings.setAutoPlayPlaylistWhenKaraokeEmpty(true);
         settings = settingsRepository.save(settings);
 
         GroupMember adminMember = new GroupMember();
@@ -141,7 +143,8 @@ public class GroupService {
                     KaraokeGroup g = gm.getGroup();
                     long members = memberRepository.countByGroupIdAndActiveTrue(g.getId());
                     long pending = queueItemRepository.countByGroupIdAndStatus(g.getId(), QueueItemStatus.WAITING);
-                    String currentTitle = queueItemRepository.findCurrentPlaying(g.getId())
+                    String currentTitle = queueItemRepository.findCurrentPlaying(g.getId(), QueueMode.KARAOKE)
+                            .or(() -> queueItemRepository.findCurrentPlaying(g.getId(), QueueMode.PLAYLIST))
                             .map(QueueItem::getTitle)
                             .orElse(null);
                     return new GroupSummaryResponse(
@@ -220,7 +223,9 @@ public class GroupService {
                 "maxPendingSongsPerUser", settings.getMaxPendingSongsPerUser(),
                 "allowDuplicateSongs", settings.isAllowDuplicateSongs(),
                 "allowParticipantReorder", settings.isAllowParticipantReorder(),
-                "songTransitionSeconds", settings.getSongTransitionSeconds()
+                "songTransitionSeconds", settings.getSongTransitionSeconds(),
+                "activeMode", settings.getActiveMode().name(),
+                "autoPlayPlaylistWhenKaraokeEmpty", settings.isAutoPlayPlaylistWhenKaraokeEmpty()
         );
 
         settings.setMaxPendingSongsPerUser(request.maxPendingSongsPerUser());
@@ -229,25 +234,33 @@ public class GroupService {
         if (request.songTransitionSeconds() != null) {
             settings.setSongTransitionSeconds(request.songTransitionSeconds());
         }
+        if (request.activeMode() != null) {
+            settings.setActiveMode(request.activeMode());
+        }
+        if (request.autoPlayPlaylistWhenKaraokeEmpty() != null) {
+            settings.setAutoPlayPlaylistWhenKaraokeEmpty(request.autoPlayPlaylistWhenKaraokeEmpty());
+        }
         settings = settingsRepository.save(settings);
 
         Map<String, Object> after = Map.of(
                 "maxPendingSongsPerUser", settings.getMaxPendingSongsPerUser(),
                 "allowDuplicateSongs", settings.isAllowDuplicateSongs(),
                 "allowParticipantReorder", settings.isAllowParticipantReorder(),
-                "songTransitionSeconds", settings.getSongTransitionSeconds()
+                "songTransitionSeconds", settings.getSongTransitionSeconds(),
+                "activeMode", settings.getActiveMode().name(),
+                "autoPlayPlaylistWhenKaraokeEmpty", settings.isAutoPlayPlaylistWhenKaraokeEmpty()
         );
 
         String details = String.format(
-                "Limite: %s | Duplicadas: %s | Reorganização livre: %s | Preparo: %s",
+                "Modo: %s | Limite: %s | Preparo: %s | Som ambiente automático: %s",
+                settings.getActiveMode() == QueueMode.KARAOKE ? "Karaokê" : "Playlist",
                 settings.getMaxPendingSongsPerUser() == 0
                         ? "Ilimitado"
                         : settings.getMaxPendingSongsPerUser() + " músicas/pessoa",
-                settings.isAllowDuplicateSongs() ? "Permitido" : "Bloqueado",
-                settings.isAllowParticipantReorder() ? "Ativa" : "Somente Admin",
                 settings.getSongTransitionSeconds() == 0
                         ? "Imediato"
-                        : settings.getSongTransitionSeconds() + "s"
+                        : settings.getSongTransitionSeconds() + "s",
+                settings.isAutoPlayPlaylistWhenKaraokeEmpty() ? "Ativo" : "Desativado"
         );
 
         auditLogService.record(
@@ -269,6 +282,47 @@ public class GroupService {
                         group.getQueueVersion(),
                         admin.getUser().getDisplayName(),
                         "Configurações do grupo atualizadas.",
+                        response
+                )
+        );
+        return response;
+    }
+
+    @Transactional
+    public GroupSettingsResponse switchActiveMode(Long groupId, Long userId, QueueMode mode) {
+        GroupMember admin = authorizationService.requireAdmin(groupId, userId);
+        KaraokeGroup group = admin.getGroup();
+        GroupSettings settings = settingsRepository.findByGroupId(groupId)
+                .orElseThrow(() -> ApiException.notFound("Configurações do grupo não encontradas."));
+
+        QueueMode previous = settings.getActiveMode();
+        if (previous == mode) {
+            return GroupSettingsResponse.from(settings);
+        }
+
+        settings.setActiveMode(mode);
+        settings = settingsRepository.save(settings);
+
+        String label = mode == QueueMode.KARAOKE ? "Modo Karaokê" : "Modo Playlist";
+        auditLogService.record(
+                group,
+                admin.getUser(),
+                AuditAction.MODE_CHANGED,
+                admin.getUser().getDisplayName() + " alternou a TV para " + label + ".",
+                "Alterado de " + previous + " para " + mode + ".",
+                Map.of("activeMode", previous.name()),
+                Map.of("activeMode", mode.name())
+        );
+
+        GroupSettingsResponse response = GroupSettingsResponse.from(settings);
+        realtimeEventService.publishAfterCommit(
+                groupId,
+                RealtimeEvent.of(
+                        "MODE_CHANGED",
+                        groupId,
+                        group.getQueueVersion(),
+                        admin.getUser().getDisplayName(),
+                        admin.getUser().getDisplayName() + " alternou a TV para " + label + ".",
                         response
                 )
         );

@@ -38,12 +38,15 @@ CREATE TABLE IF NOT EXISTS group_settings (
     allow_duplicate_songs BOOLEAN NOT NULL DEFAULT FALSE,
     allow_participant_reorder BOOLEAN NOT NULL DEFAULT TRUE,
     song_transition_seconds INTEGER NOT NULL DEFAULT 10,
+    active_mode VARCHAR(20) NOT NULL DEFAULT 'KARAOKE',
+    auto_play_playlist_when_karaoke_empty BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_group_settings_group_id UNIQUE (group_id),
     CONSTRAINT fk_group_settings_group FOREIGN KEY (group_id) REFERENCES groups (id) ON DELETE CASCADE,
     CONSTRAINT ck_max_pending_songs CHECK (max_pending_songs_per_user >= 0 AND max_pending_songs_per_user <= 50),
-    CONSTRAINT ck_song_transition_seconds CHECK (song_transition_seconds >= 0 AND song_transition_seconds <= 60)
+    CONSTRAINT ck_song_transition_seconds CHECK (song_transition_seconds >= 0 AND song_transition_seconds <= 60),
+    CONSTRAINT ck_group_settings_active_mode CHECK (active_mode IN ('KARAOKE', 'PLAYLIST'))
 );
 
 CREATE TABLE IF NOT EXISTS group_members (
@@ -75,6 +78,7 @@ CREATE TABLE IF NOT EXISTS queue_items (
     requested_by_user_id BIGINT NOT NULL,
     position INTEGER NOT NULL,
     status VARCHAR(20) NOT NULL,
+    queue_type VARCHAR(20) NOT NULL DEFAULT 'KARAOKE',
     error_reason VARCHAR(255) NULL,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     started_at TIMESTAMP WITH TIME ZONE NULL,
@@ -82,10 +86,12 @@ CREATE TABLE IF NOT EXISTS queue_items (
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_queue_items_group FOREIGN KEY (group_id) REFERENCES groups (id) ON DELETE CASCADE,
     CONSTRAINT fk_queue_items_user FOREIGN KEY (requested_by_user_id) REFERENCES users (id),
-    CONSTRAINT ck_queue_items_status CHECK (status IN ('WAITING', 'PLAYING', 'PLAYED', 'REMOVED', 'ERROR'))
+    CONSTRAINT ck_queue_items_status CHECK (status IN ('WAITING', 'PLAYING', 'PLAYED', 'REMOVED', 'ERROR')),
+    CONSTRAINT ck_queue_items_type CHECK (queue_type IN ('KARAOKE', 'PLAYLIST'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_queue_items_group_status_pos ON queue_items (group_id, status, position);
+CREATE INDEX IF NOT EXISTS idx_queue_items_group_type_status_pos ON queue_items (group_id, queue_type, status, position);
 CREATE INDEX IF NOT EXISTS idx_queue_items_group_video_status ON queue_items (group_id, video_id, status);
 CREATE INDEX IF NOT EXISTS idx_queue_items_group_user_status ON queue_items (group_id, requested_by_user_id, status);
 

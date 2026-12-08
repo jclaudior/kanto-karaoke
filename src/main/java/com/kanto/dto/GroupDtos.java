@@ -4,6 +4,7 @@ import com.kanto.domain.GroupMember;
 import com.kanto.domain.GroupRole;
 import com.kanto.domain.GroupSettings;
 import com.kanto.domain.KaraokeGroup;
+import com.kanto.domain.QueueMode;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -42,7 +43,14 @@ public final class GroupDtos {
             boolean allowParticipantReorder,
             @Min(value = 0, message = "O tempo de preparo deve ser entre 0 e 60 segundos.")
             @Max(value = 60, message = "O tempo de preparo deve ser entre 0 e 60 segundos.")
-            Integer songTransitionSeconds
+            Integer songTransitionSeconds,
+            QueueMode activeMode,
+            Boolean autoPlayPlaylistWhenKaraokeEmpty
+    ) {}
+
+    public record SwitchModeRequest(
+            @NotNull(message = "Informe o modo desejado (KARAOKE ou PLAYLIST).")
+            QueueMode mode
     ) {}
 
     public record UpdateMemberRoleRequest(
@@ -54,14 +62,18 @@ public final class GroupDtos {
             int maxPendingSongsPerUser,
             boolean allowDuplicateSongs,
             boolean allowParticipantReorder,
-            int songTransitionSeconds
+            int songTransitionSeconds,
+            QueueMode activeMode,
+            boolean autoPlayPlaylistWhenKaraokeEmpty
     ) {
         public static GroupSettingsResponse from(GroupSettings settings) {
             return new GroupSettingsResponse(
                     settings.getMaxPendingSongsPerUser(),
                     settings.isAllowDuplicateSongs(),
                     settings.isAllowParticipantReorder(),
-                    settings.getSongTransitionSeconds()
+                    settings.getSongTransitionSeconds(),
+                    settings.getActiveMode(),
+                    settings.isAutoPlayPlaylistWhenKaraokeEmpty()
             );
         }
     }

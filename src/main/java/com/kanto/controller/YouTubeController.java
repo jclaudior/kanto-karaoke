@@ -1,5 +1,6 @@
 package com.kanto.controller;
 
+import com.kanto.domain.QueueMode;
 import com.kanto.dto.YouTubeDtos.YouTubeSearchResponse;
 import com.kanto.dto.YouTubeDtos.YouTubeStatusResponse;
 import com.kanto.dto.YouTubeDtos.YouTubeVideoResult;
@@ -27,9 +28,10 @@ public class YouTubeController {
     public YouTubeSearchResponse search(
             @AuthenticationPrincipal KantoUserPrincipal principal,
             @PathVariable Long groupId,
-            @RequestParam("q") String query
+            @RequestParam("q") String query,
+            @RequestParam(value = "mode", defaultValue = "KARAOKE") QueueMode mode
     ) {
-        return youTubeSearchService.search(groupId, principal.getId(), query);
+        return youTubeSearchService.search(groupId, principal.getId(), query, mode);
     }
 
     @GetMapping("/groups/{groupId}/youtube/resolve")

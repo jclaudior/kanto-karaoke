@@ -96,4 +96,13 @@ public class GroupController {
     ) {
         return groupService.updateSettings(groupId, principal.getId(), request);
     }
+
+    @PutMapping("/{groupId}/mode")
+    public GroupSettingsResponse switchMode(
+            @AuthenticationPrincipal KantoUserPrincipal principal,
+            @PathVariable Long groupId,
+            @Valid @RequestBody SwitchModeRequest request
+    ) {
+        return groupService.switchActiveMode(groupId, principal.getId(), request.mode());
+    }
 }

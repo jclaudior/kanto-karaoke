@@ -27,6 +27,13 @@ public class GroupSettings {
     @Column(name = "song_transition_seconds", nullable = false)
     private int songTransitionSeconds = 10;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "active_mode", nullable = false, length = 20)
+    private QueueMode activeMode = QueueMode.KARAOKE;
+
+    @Column(name = "auto_play_playlist_when_karaoke_empty", nullable = false)
+    private boolean autoPlayPlaylistWhenKaraokeEmpty = true;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -60,6 +67,14 @@ public class GroupSettings {
 
     public int getSongTransitionSeconds() { return songTransitionSeconds; }
     public void setSongTransitionSeconds(int songTransitionSeconds) { this.songTransitionSeconds = songTransitionSeconds; }
+
+    public QueueMode getActiveMode() { return activeMode; }
+    public void setActiveMode(QueueMode activeMode) { this.activeMode = activeMode; }
+
+    public boolean isAutoPlayPlaylistWhenKaraokeEmpty() { return autoPlayPlaylistWhenKaraokeEmpty; }
+    public void setAutoPlayPlaylistWhenKaraokeEmpty(boolean autoPlayPlaylistWhenKaraokeEmpty) {
+        this.autoPlayPlaylistWhenKaraokeEmpty = autoPlayPlaylistWhenKaraokeEmpty;
+    }
 
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

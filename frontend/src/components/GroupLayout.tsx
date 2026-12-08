@@ -2,10 +2,12 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
 import {
   ChevronLeft,
+  Disc3,
   History,
   LayoutDashboard,
   ListMusic,
   LogOut,
+  Mic2,
   Search,
   Settings,
   Tv,
@@ -19,19 +21,24 @@ import { api, ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useGroupRealtime, type ConnectionState } from '../hooks/useGroupRealtime';
-import type { GroupDetail, GroupMember, QueueState, RealtimeEvent } from '../types/api';
+import type { GroupDetail, GroupMember, QueueMode, QueueState, RealtimeEvent } from '../types/api';
 import { BrandLogo } from './BrandLogo';
 import { EqualizerBars } from './EqualizerBars';
 
 interface GroupContextValue {
   group: GroupDetail;
+  selectedMode: QueueMode;
+  setSelectedMode: (mode: QueueMode) => void;
+  switchTvMode: (mode: QueueMode) => Promise<void>;
   queue: QueueState;
+  karaokeQueue: QueueState;
+  playlistQueue: QueueState;
   members: GroupMember[];
   connectionState: ConnectionState;
   lastEvent: RealtimeEvent | null;
-  setQueue: React.Dispatch<React.SetStateAction<QueueState | null>>;
+  setQueue: (next: QueueState) => void;
   refreshGroup: () => Promise<void>;
-  refreshQueue: () => Promise<void>;
+  refreshQueue: (mode?: QueueMode) => Promise<void>;
   refreshMembers: () => Promise<void>;
 }
 
@@ -51,21 +58,41 @@ export function GroupLayout() {
   const { notify } = useToast();
 
   const [group, setGroup] = useState<GroupDetail | null>(null);
-  const [queue, setQueue] = useState<QueueState | null>(null);
+  const [selectedMode, setSelectedMode] = useState<QueueMode>('KARAOKE');
+  const [karaokeQueue, setKaraokeQueue] = useState<QueueState | null>(null);
+  const [playlistQueue, setPlaylistQueue] = useState<QueueState | null>(null);
   const [members, setMembers] = useState<GroupMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastEvent, setLastEvent] = useState<RealtimeEvent | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [switchingTv, setSwitchingTv] = useState(false);
 
   const refreshGroup = useCallback(async () => {
     const g = await api.groups.get(groupId);
     setGroup(g);
   }, [groupId]);
 
-  const refreshQueue = useCallback(async () => {
-    const q = await api.queue.get(groupId);
-    setQueue(q);
+  const refreshQueue = useCallback(
+    async (mode?: QueueMode) => {
+      const target = mode ?? selectedMode;
+      const q = await api.queue.get(groupId, target);
+      if (target === 'PLAYLIST') {
+        setPlaylistQueue(q);
+      } else {
+        setKaraokeQueue(q);
+      }
+    },
+    [groupId, selectedMode]
+  );
+
+  const refreshBothQueues = useCallback(async () => {
+    const [kq, pq] = await Promise.all([
+      api.queue.get(groupId, 'KARAOKE'),
+      api.queue.get(groupId, 'PLAYLIST'),
+    ]);
+    setKaraokeQueue(kq);
+    setPlaylistQueue(pq);
   }, [groupId]);
 
   const refreshMembers = useCallback(async () => {
@@ -81,13 +108,16 @@ export function GroupLayout() {
     }
     try {
       setError(null);
-      const [g, q, m] = await Promise.all([
+      const [g, kq, pq, m] = await Promise.all([
         api.groups.get(groupId),
-        api.queue.get(groupId),
+        api.queue.get(groupId, 'KARAOKE'),
+        api.queue.get(groupId, 'PLAYLIST'),
         api.groups.members(groupId),
       ]);
       setGroup(g);
-      setQueue(q);
+      setSelectedMode(g.settings.activeMode ?? 'KARAOKE');
+      setKaraokeQueue(kq);
+      setPlaylistQueue(pq);
       setMembers(m);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -118,20 +148,27 @@ export function GroupLayout() {
         event.type === 'SONG_SKIPPED'
       ) {
         if (event.payload && typeof event.payload === 'object' && 'upcomingSongs' in event.payload) {
-          setQueue(event.payload as QueueState);
+          const qs = event.payload as QueueState;
+          if (qs.queueType === 'PLAYLIST') {
+            setPlaylistQueue(qs);
+          } else {
+            setKaraokeQueue(qs);
+          }
         } else {
-          refreshQueue().catch(() => {});
+          refreshBothQueues().catch(() => {});
         }
+        refreshGroup().catch(() => {});
+      } else if (event.type === 'MODE_CHANGED') {
         refreshGroup().catch(() => {});
       } else if (event.type === 'MEMBER_JOINED' || event.type === 'MEMBER_LEFT') {
         refreshMembers().catch(() => {});
         refreshGroup().catch(() => {});
       } else if (event.type === 'QUEUE_UPDATED') {
-        refreshQueue().catch(() => {});
+        refreshBothQueues().catch(() => {});
         refreshGroup().catch(() => {});
       }
     },
-    [refreshGroup, refreshMembers, refreshQueue]
+    [refreshBothQueues, refreshGroup, refreshMembers]
   );
 
   const connectionState = useGroupRealtime({
@@ -141,6 +178,27 @@ export function GroupLayout() {
       loadAll().catch(() => {});
     },
   });
+
+  const switchTvMode = useCallback(
+    async (mode: QueueMode) => {
+      if (!group) return;
+      setSwitchingTv(true);
+      try {
+        await api.groups.switchMode(group.id, mode);
+        await refreshGroup();
+        setSelectedMode(mode);
+        notify(
+          mode === 'KARAOKE' ? 'TV alternada para Modo Karaokê!' : 'TV alternada para Modo Playlist!',
+          'success'
+        );
+      } catch (err) {
+        notify(err instanceof ApiError ? err.message : 'Não foi possível alterar o modo da TV.', 'error');
+      } finally {
+        setSwitchingTv(false);
+      }
+    },
+    [group, notify, refreshGroup]
+  );
 
   const handleCopyInvite = async () => {
     if (!group) return;
@@ -167,7 +225,7 @@ export function GroupLayout() {
     );
   }
 
-  if (error || !group || !queue) {
+  if (error || !group || !karaokeQueue || !playlistQueue) {
     return (
       <div className="min-h-screen bg-[#0B0B10] flex items-center justify-center p-6">
         <div className="max-w-md w-full rounded-2xl border border-white/10 bg-[#171722] p-8 text-center">
@@ -187,11 +245,36 @@ export function GroupLayout() {
   }
 
   const isAdmin = group.myRole === 'ADMIN';
+  const isPlaylist = selectedMode === 'PLAYLIST';
+  const activeQueue = isPlaylist ? playlistQueue : karaokeQueue;
+  const tvMode = group.settings.activeMode ?? 'KARAOKE';
+
+  const setQueue = (next: QueueState) => {
+    const target = next.queueType ?? selectedMode;
+    if (target === 'PLAYLIST') {
+      setPlaylistQueue(next);
+    } else {
+      setKaraokeQueue(next);
+    }
+  };
 
   const navItems = [
     { to: `/groups/${group.id}`, end: true, label: 'Visão Geral', shortLabel: 'Início', icon: LayoutDashboard },
-    { to: `/groups/${group.id}/search`, end: false, label: 'Pesquisar', shortLabel: 'Buscar', icon: Search },
-    { to: `/groups/${group.id}/queue`, end: false, label: 'Fila', shortLabel: 'Fila', icon: ListMusic, badge: queue.totalPending },
+    {
+      to: `/groups/${group.id}/search`,
+      end: false,
+      label: isPlaylist ? 'Buscar Músicas' : 'Buscar Karaokê',
+      shortLabel: 'Buscar',
+      icon: Search,
+    },
+    {
+      to: `/groups/${group.id}/queue`,
+      end: false,
+      label: isPlaylist ? 'Playlist' : 'Fila Karaokê',
+      shortLabel: isPlaylist ? 'Playlist' : 'Fila',
+      icon: ListMusic,
+      badge: activeQueue.totalPending,
+    },
     { to: `/groups/${group.id}/history`, end: false, label: 'Histórico', shortLabel: 'Histórico', icon: History },
     { to: `/groups/${group.id}/participants`, end: false, label: 'Participantes', shortLabel: 'Pessoas', icon: Users },
     ...(isAdmin
@@ -199,11 +282,20 @@ export function GroupLayout() {
       : []),
   ];
 
+  const activeNavClass = isPlaylist
+    ? 'bg-[#0891B2] text-white shadow-lg shadow-cyan-600/20'
+    : 'bg-[#7C3AED] text-white shadow-lg shadow-violet-600/20';
+
   return (
     <GroupContext.Provider
       value={{
         group,
-        queue,
+        selectedMode,
+        setSelectedMode,
+        switchTvMode,
+        queue: activeQueue,
+        karaokeQueue,
+        playlistQueue,
         members,
         connectionState,
         lastEvent,
@@ -232,29 +324,85 @@ export function GroupLayout() {
             </span>
           </div>
 
-          <div className="px-4 pt-4 pb-3 border-b border-white/[0.06]">
-            <Link
-              to="/"
-              className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 hover:text-white transition-colors mb-2"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Meus grupos
-            </Link>
-            <h1 className="font-display text-lg font-bold text-white truncate">{group.name}</h1>
-            <div className="mt-2 flex items-center gap-2">
+          <div className="px-4 pt-4 pb-3 border-b border-white/[0.06] space-y-3">
+            <div>
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 hover:text-white transition-colors mb-1.5"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Meus grupos
+              </Link>
+              <h1 className="font-display text-lg font-bold text-white truncate">{group.name}</h1>
+              <div className="mt-1.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyInvite}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] px-2.5 py-1 text-xs font-mono text-zinc-200 transition-colors cursor-pointer"
+                  title="Copiar código de convite"
+                >
+                  <span>{group.inviteCode}</span>
+                  {copiedCode ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 text-zinc-400" />
+                  )}
+                </button>
+                <span className="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/[0.07] text-zinc-300">
+                  {isAdmin ? 'Admin' : 'Participante'}
+                </span>
+              </div>
+            </div>
+
+            {/* Distinct Mode Switcher: Karaokê vs Playlist */}
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#0A0A12] p-1 border border-white/[0.07]">
               <button
                 type="button"
-                onClick={handleCopyInvite}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] px-2.5 py-1 text-xs font-mono text-zinc-200 transition-colors"
-                title="Copiar código de convite"
+                onClick={() => setSelectedMode('KARAOKE')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-bold transition-all cursor-pointer ${
+                  !isPlaylist
+                    ? 'bg-[#7C3AED] text-white shadow'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
               >
-                <span>{group.inviteCode}</span>
-                {copiedCode ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-zinc-400" />}
+                <Mic2 className="h-3.5 w-3.5" />
+                <span>Karaokê</span>
+                <span className="rounded-full bg-black/25 px-1.5 text-[10px]">
+                  {karaokeQueue.totalPending}
+                </span>
               </button>
-              <span className="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-300">
-                {isAdmin ? 'Admin' : 'Participante'}
-              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedMode('PLAYLIST')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-bold transition-all cursor-pointer ${
+                  isPlaylist
+                    ? 'bg-[#0891B2] text-white shadow'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Disc3 className="h-3.5 w-3.5" />
+                <span>Playlist</span>
+                <span className="rounded-full bg-black/25 px-1.5 text-[10px]">
+                  {playlistQueue.totalPending}
+                </span>
+              </button>
             </div>
+
+            {isAdmin && (
+              <button
+                type="button"
+                disabled={switchingTv}
+                onClick={() => switchTvMode(tvMode === 'KARAOKE' ? 'PLAYLIST' : 'KARAOKE')}
+                className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                  tvMode === 'PLAYLIST'
+                    ? 'border-cyan-500/30 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20'
+                    : 'border-violet-500/30 bg-violet-500/10 text-violet-200 hover:bg-violet-500/20'
+                }`}
+              >
+                <span>TV agora: {tvMode === 'KARAOKE' ? 'Karaokê' : 'Playlist'}</span>
+                <span className="underline">Alternar</span>
+              </button>
+            )}
           </div>
 
           <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
@@ -267,9 +415,7 @@ export function GroupLayout() {
                   end={item.end}
                   className={({ isActive }) =>
                     `flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all ${
-                      isActive
-                        ? 'bg-[#7C3AED] text-white shadow-lg shadow-violet-600/20'
-                        : 'text-zinc-400 hover:bg-white/[0.05] hover:text-white'
+                      isActive ? activeNavClass : 'text-zinc-400 hover:bg-white/[0.05] hover:text-white'
                     }`
                   }
                 >
@@ -300,15 +446,27 @@ export function GroupLayout() {
           </nav>
 
           {/* Mini Now Playing indicator in sidebar */}
-          {queue.currentSong && (
-            <div className="mx-3 mb-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] p-3">
-              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-emerald-400 mb-1">
+          {activeQueue.currentSong && (
+            <div
+              className={`mx-3 mb-3 rounded-xl border p-3 ${
+                isPlaylist
+                  ? 'border-cyan-500/30 bg-cyan-500/[0.08]'
+                  : 'border-emerald-500/25 bg-emerald-500/[0.07]'
+              }`}
+            >
+              <div
+                className={`flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider mb-1 ${
+                  isPlaylist ? 'text-cyan-300' : 'text-emerald-400'
+                }`}
+              >
                 <EqualizerBars />
-                Tocando agora
+                {isPlaylist ? 'Tocando na Playlist' : 'Tocando no Karaokê'}
               </div>
-              <p className="text-xs font-semibold text-white line-clamp-1">{queue.currentSong.title}</p>
+              <p className="text-xs font-semibold text-white line-clamp-1">
+                {activeQueue.currentSong.title}
+              </p>
               <p className="text-[11px] text-zinc-400 truncate mt-0.5">
-                Pedido de {queue.currentSong.requestedByDisplayName}
+                Pedido de {activeQueue.currentSong.requestedByDisplayName}
               </p>
             </div>
           )}
@@ -333,7 +491,7 @@ export function GroupLayout() {
                 await logout();
                 navigate('/login');
               }}
-              className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+              className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
               title="Sair"
               aria-label="Sair"
             >
@@ -344,52 +502,97 @@ export function GroupLayout() {
 
         {/* Main Content Area */}
         <div className="flex-1 flex flex-col min-w-0 md:pl-64 lg:pl-72">
-          {/* Mobile Header */}
-          <header className="md:hidden sticky top-0 z-20 bg-[#0B0B10]/90 backdrop-blur-xl border-b border-white/[0.07] px-4 py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Link
-                to="/"
-                className="p-1.5 -ml-1.5 rounded-lg text-zinc-400 hover:text-white"
-                aria-label="Voltar aos grupos"
-              >
-                <ChevronLeft className="h-5 w-5" />
-              </Link>
-              <div className="min-w-0">
-                <h1 className="font-display text-base font-bold text-white truncate">{group.name}</h1>
-                <div className="flex items-center gap-2 text-[11px] text-zinc-400">
-                  <button type="button" onClick={handleCopyInvite} className="font-mono text-violet-300">
-                    #{group.inviteCode}
-                  </button>
-                  <span>•</span>
-                  <span className={connectionState === 'connected' ? 'text-emerald-400' : 'text-amber-300'}>
-                    {connectionState === 'connected' ? 'Ao vivo' : 'Reconectando'}
-                  </span>
+          {/* Mobile Header + Mode Switcher */}
+          <header className="md:hidden sticky top-0 z-20 bg-[#0B0B10]/95 backdrop-blur-xl border-b border-white/[0.07] px-4 py-2.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Link
+                  to="/"
+                  className="p-1.5 -ml-1.5 rounded-lg text-zinc-400 hover:text-white"
+                  aria-label="Voltar aos grupos"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </Link>
+                <div className="min-w-0">
+                  <h1 className="font-display text-base font-bold text-white truncate">{group.name}</h1>
+                  <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+                    <button type="button" onClick={handleCopyInvite} className="font-mono text-violet-300">
+                      #{group.inviteCode}
+                    </button>
+                    <span>•</span>
+                    <span className={connectionState === 'connected' ? 'text-emerald-400' : 'text-amber-300'}>
+                      {connectionState === 'connected' ? 'Ao vivo' : 'Reconectando'}
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {isAdmin && (
+              <div className="flex items-center gap-2 shrink-0">
+                {isAdmin && (
+                  <Link
+                    to={`/groups/${group.id}/admin`}
+                    className="inline-flex items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.05] p-2 text-zinc-300"
+                    aria-label="Administração"
+                    title="Administração"
+                  >
+                    <Settings className="h-4 w-4" />
+                  </Link>
+                )}
                 <Link
-                  to={`/groups/${group.id}/admin`}
-                  className="inline-flex items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.05] p-2 text-zinc-300"
-                  aria-label="Administração"
-                  title="Administração"
+                  to={`/tv/${group.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/25 px-3 py-1.5 text-xs font-semibold text-fuchsia-300"
                 >
-                  <Settings className="h-4 w-4" />
+                  <Tv className="h-3.5 w-3.5" />
+                  TV
                 </Link>
-              )}
-              <Link
-                to={`/tv/${group.id}`}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/25 px-3 py-1.5 text-xs font-semibold text-fuchsia-300"
+              </div>
+            </div>
+
+            {/* Mobile Mode Switcher */}
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#12121D] p-1 border border-white/[0.07]">
+              <button
+                type="button"
+                onClick={() => setSelectedMode('KARAOKE')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition-all ${
+                  !isPlaylist ? 'bg-[#7C3AED] text-white' : 'text-zinc-400'
+                }`}
               >
-                <Tv className="h-3.5 w-3.5" />
-                TV
-              </Link>
+                <Mic2 className="h-3.5 w-3.5" />
+                Karaokê ({karaokeQueue.totalPending})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedMode('PLAYLIST')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition-all ${
+                  isPlaylist ? 'bg-[#0891B2] text-white' : 'text-zinc-400'
+                }`}
+              >
+                <Disc3 className="h-3.5 w-3.5" />
+                Playlist ({playlistQueue.totalPending})
+              </button>
             </div>
           </header>
 
+          {/* Subtle Mode Banner so user ALWAYS knows which environment they're in */}
+          <div
+            className={`px-4 md:px-8 py-2 border-b text-xs font-medium flex items-center justify-between gap-3 ${
+              isPlaylist
+                ? 'bg-cyan-500/[0.07] border-cyan-500/20 text-cyan-200'
+                : 'bg-violet-500/[0.06] border-violet-500/15 text-violet-200'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2">
+              {isPlaylist ? <Disc3 className="h-3.5 w-3.5 text-cyan-400" /> : <Mic2 className="h-3.5 w-3.5 text-violet-400" />}
+              {isPlaylist
+                ? 'Ambiente Playlist — músicas originais e som ambiente da festa'
+                : 'Ambiente Karaokê — versões karaokê para cantar na TV'}
+            </span>
+            <span className="hidden sm:inline text-[11px] opacity-80">
+              TV em: <strong>{tvMode === 'KARAOKE' ? 'Karaokê' : 'Playlist'}</strong>
+            </span>
+          </div>
+
           {/* Page Outlet */}
-          <main className="flex-1 w-full max-w-6xl mx-auto px-4 py-5 pb-24 md:px-8 md:py-8 md:pb-10">
+          <main className="flex-1 w-full max-w-6xl mx-auto px-4 py-5 pb-24 md:px-8 md:py-7 md:pb-10">
             <Outlet />
           </main>
 
@@ -405,14 +608,22 @@ export function GroupLayout() {
                     end={item.end}
                     className={({ isActive }) =>
                       `relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors ${
-                        isActive ? 'text-violet-400 bg-violet-500/10' : 'text-zinc-400'
+                        isActive
+                          ? isPlaylist
+                            ? 'text-cyan-400 bg-cyan-500/10'
+                            : 'text-violet-400 bg-violet-500/10'
+                          : 'text-zinc-400'
                       }`
                     }
                   >
                     <Icon className="h-5 w-5" />
                     <span className="truncate max-w-full">{item.shortLabel}</span>
                     {typeof item.badge === 'number' && item.badge > 0 && (
-                      <span className="absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#EC4899] text-[10px] font-bold text-white flex items-center justify-center">
+                      <span
+                        className={`absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold text-white flex items-center justify-center ${
+                          isPlaylist ? 'bg-cyan-500' : 'bg-[#EC4899]'
+                        }`}
+                      >
                         {item.badge}
                       </span>
                     )}

@@ -22,6 +22,8 @@ import {
   AlertTriangle,
   ArrowUpDown,
   Check,
+  Disc3,
+  Flame,
   GripVertical,
   ListMusic,
   Play,
@@ -97,7 +99,8 @@ function SortableQueueItemRow({ item, index }: SortableRowProps) {
 }
 
 export function QueuePage() {
-  const { group, queue, setQueue, refreshQueue } = useGroupContext();
+  const { group, queue, selectedMode, setQueue, refreshQueue } = useGroupContext();
+  const isPlaylist = selectedMode === 'PLAYLIST';
   const { user } = useAuth();
   const { notify } = useToast();
 
@@ -111,6 +114,7 @@ export function QueuePage() {
   const [starting, setStarting] = useState(false);
   const [skipping, setSkipping] = useState(false);
   const [restarting, setRestarting] = useState(false);
+  const [seedingChurrasco, setSeedingChurrasco] = useState(false);
 
   const isAdmin = group.myRole === 'ADMIN';
   const canReorder = (isAdmin || group.settings.allowParticipantReorder) && queue.upcomingSongs.length > 1;
@@ -144,7 +148,7 @@ export function QueuePage() {
 
   const reloadDraftFromLatest = async () => {
     try {
-      const latest = await api.queue.get(group.id);
+      const latest = await api.queue.get(group.id, selectedMode);
       setQueue(latest);
       setDraftItems([...latest.upcomingSongs]);
       setDraftBaseVersion(latest.queueVersion);
@@ -174,7 +178,8 @@ export function QueuePage() {
       const updated = await api.queue.reorder(
         group.id,
         draftBaseVersion,
-        draftItems.map((i) => i.id)
+        draftItems.map((i) => i.id),
+        selectedMode
       );
       setQueue(updated);
       setIsReordering(false);
@@ -206,7 +211,7 @@ export function QueuePage() {
   const handleStartPlayback = async () => {
     setStarting(true);
     try {
-      const updated = await api.queue.start(group.id);
+      const updated = await api.queue.start(group.id, selectedMode);
       setQueue(updated);
       notify('Reprodução iniciada!', 'success');
     } catch (err) {
@@ -219,7 +224,7 @@ export function QueuePage() {
   const handleSkipCurrent = async () => {
     setSkipping(true);
     try {
-      const updated = await api.queue.skip(group.id);
+      const updated = await api.queue.skip(group.id, selectedMode);
       setQueue(updated);
       notify(
         updated.currentSong
@@ -237,13 +242,29 @@ export function QueuePage() {
   const handleRestartCurrent = async () => {
     setRestarting(true);
     try {
-      const updated = await api.queue.restart(group.id);
+      const updated = await api.queue.restart(group.id, selectedMode);
       setQueue(updated);
-      notify('Música reiniciada a partir do contador!', 'success');
+      notify(
+        isPlaylist ? 'Música reiniciada!' : 'Música reiniciada a partir do contador!',
+        'success'
+      );
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Erro ao reiniciar música.', 'error');
     } finally {
       setRestarting(false);
+    }
+  };
+
+  const handleSeedChurrasco = async () => {
+    setSeedingChurrasco(true);
+    try {
+      const updated = await api.queue.seedChurrasco(group.id);
+      setQueue(updated);
+      notify('Playlist padrão de Churrasco carregada!', 'success');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Erro ao carregar playlist de churrasco.', 'error');
+    } finally {
+      setSeedingChurrasco(false);
     }
   };
 
@@ -265,7 +286,9 @@ export function QueuePage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="font-display text-2xl font-extrabold text-white">Fila de reprodução</h2>
+          <h2 className="font-display text-2xl font-extrabold text-white">
+            {isPlaylist ? 'Playlist da festa' : 'Fila do Karaokê'}
+          </h2>
           <p className="text-sm text-zinc-400 mt-0.5">
             {isReordering
               ? 'Arraste as músicas pelas alças e confirme para salvar a nova ordem.'
@@ -276,11 +299,26 @@ export function QueuePage() {
         <div className="flex flex-wrap items-center gap-2.5">
           {!isReordering ? (
             <>
+              {isPlaylist && (
+                <button
+                  type="button"
+                  disabled={seedingChurrasco}
+                  onClick={handleSeedChurrasco}
+                  className="inline-flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 px-4 py-2.5 text-sm font-semibold text-amber-200 transition-colors cursor-pointer"
+                >
+                  <Flame className="h-4 w-4" />
+                  {seedingChurrasco ? 'Carregando...' : 'Playlist Churrasco'}
+                </button>
+              )}
               {canReorder && (
                 <button
                   type="button"
                   onClick={enterReorderMode}
-                  className="inline-flex items-center gap-2 rounded-xl border border-violet-500/35 bg-violet-500/15 hover:bg-violet-500/25 px-4 py-2.5 text-sm font-semibold text-violet-200 transition-colors cursor-pointer"
+                  className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors cursor-pointer ${
+                    isPlaylist
+                      ? 'border-cyan-500/35 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200'
+                      : 'border-violet-500/35 bg-violet-500/15 hover:bg-violet-500/25 text-violet-200'
+                  }`}
                 >
                   <ArrowUpDown className="h-4 w-4" />
                   Organizar fila
@@ -288,7 +326,9 @@ export function QueuePage() {
               )}
               <Link
                 to={`/groups/${group.id}/search`}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] px-4 py-2.5 text-sm font-semibold text-white transition-colors"
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-colors ${
+                  isPlaylist ? 'bg-[#0891B2] hover:bg-[#0E7490]' : 'bg-[#7C3AED] hover:bg-[#6D28D9]'
+                }`}
               >
                 <Search className="h-4 w-4" />
                 Adicionar música
@@ -426,11 +466,30 @@ export function QueuePage() {
 
         {queue.upcomingSongs.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-white/[0.1] bg-[#14141E] p-12 text-center space-y-3">
-            <ListMusic className="h-8 w-8 text-zinc-600 mx-auto" />
-            <p className="font-display text-base font-bold text-white">Nenhuma música aguardando</p>
-            <p className="text-sm text-zinc-400">
-              Pesquise uma música no YouTube para começar a montar a programação.
+            {isPlaylist ? (
+              <Disc3 className="h-8 w-8 text-cyan-500/70 mx-auto" />
+            ) : (
+              <ListMusic className="h-8 w-8 text-zinc-600 mx-auto" />
+            )}
+            <p className="font-display text-base font-bold text-white">
+              {isPlaylist ? 'Playlist vazia no momento' : 'Nenhuma música aguardando no Karaokê'}
             </p>
+            <p className="text-sm text-zinc-400">
+              {isPlaylist
+                ? 'Adicione suas músicas favoritas ou carregue a Playlist padrão de Churrasco (Pagode, Sertanejo e Samba).'
+                : 'Pesquise uma música no YouTube para começar a montar a programação.'}
+            </p>
+            {isPlaylist && (
+              <button
+                type="button"
+                disabled={seedingChurrasco}
+                onClick={handleSeedChurrasco}
+                className="inline-flex items-center gap-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/35 px-4 py-2 text-xs font-semibold text-amber-200 cursor-pointer"
+              >
+                <Flame className="h-4 w-4" />
+                {seedingChurrasco ? 'Carregando...' : 'Carregar Playlist de Churrasco'}
+              </button>
+            )}
           </div>
         ) : isReordering ? (
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>

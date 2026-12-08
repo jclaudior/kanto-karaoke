@@ -19,7 +19,8 @@ import type { AuditLogEntry } from '../types/api';
 import { formatDateTime, formatDuration } from '../utils/format';
 
 export function GroupDashboardPage() {
-  const { group, queue, members, lastEvent, setQueue } = useGroupContext();
+  const { group, queue, selectedMode, members, lastEvent, setQueue } = useGroupContext();
+  const isPlaylist = selectedMode === 'PLAYLIST';
   const { notify } = useToast();
   const navigate = useNavigate();
 
@@ -47,7 +48,7 @@ export function GroupDashboardPage() {
   const handleStartPlayback = async () => {
     setActing(true);
     try {
-      const state = await api.queue.start(group.id);
+      const state = await api.queue.start(group.id, selectedMode);
       setQueue(state);
       notify('Reprodução iniciada!', 'success');
     } catch (err) {
@@ -60,7 +61,7 @@ export function GroupDashboardPage() {
   const handleSkip = async () => {
     setActing(true);
     try {
-      const state = await api.queue.skip(group.id);
+      const state = await api.queue.skip(group.id, selectedMode);
       setQueue(state);
       notify('Música pulada.', 'info');
     } catch (err) {
@@ -73,9 +74,9 @@ export function GroupDashboardPage() {
   const handleRestart = async () => {
     setActing(true);
     try {
-      const state = await api.queue.restart(group.id);
+      const state = await api.queue.restart(group.id, selectedMode);
       setQueue(state);
-      notify('Música reiniciada a partir do contador!', 'success');
+      notify(isPlaylist ? 'Música reiniciada!' : 'Música reiniciada a partir do contador!', 'success');
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Erro ao reiniciar música.', 'error');
     } finally {

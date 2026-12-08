@@ -46,6 +46,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   PLAYBACK_ERROR: 'Erro de reprodução',
   QUEUE_CLEARED: 'Fila limpa',
   SETTINGS_UPDATED: 'Configurações alteradas',
+  MODE_CHANGED: 'Modo da TV alterado',
   MEMBER_REMOVED: 'Participante removido',
   MEMBER_ROLE_CHANGED: 'Permissão alterada',
 };

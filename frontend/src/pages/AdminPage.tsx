@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Crown,
+  Disc3,
   History,
+  Mic2,
   Play,
   RotateCcw,
   Save,
@@ -15,10 +17,11 @@ import { api, ApiError } from '../api/client';
 import { useGroupContext } from '../components/GroupLayout';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import type { GroupMember } from '../types/api';
+import type { GroupMember, QueueMode } from '../types/api';
 
 export function AdminPage() {
-  const { group, queue, members, setQueue, refreshGroup, refreshMembers } = useGroupContext();
+  const { group, queue, selectedMode, switchTvMode, members, setQueue, refreshGroup, refreshMembers } =
+    useGroupContext();
   const { user } = useAuth();
   const { notify } = useToast();
 
@@ -30,6 +33,10 @@ export function AdminPage() {
   );
   const [songTransitionSeconds, setSongTransitionSeconds] = useState(
     group.settings.songTransitionSeconds ?? 10
+  );
+  const [activeMode, setActiveMode] = useState<QueueMode>(group.settings.activeMode ?? 'KARAOKE');
+  const [autoPlayPlaylist, setAutoPlayPlaylist] = useState<boolean>(
+    group.settings.autoPlayPlaylistWhenKaraokeEmpty ?? true
   );
   const [saving, setSaving] = useState(false);
   const [acting, setActing] = useState(false);
@@ -56,6 +63,8 @@ export function AdminPage() {
         allowDuplicateSongs: allowDuplicates,
         allowParticipantReorder,
         songTransitionSeconds,
+        activeMode,
+        autoPlayPlaylistWhenKaraokeEmpty: autoPlayPlaylist,
       });
       await refreshGroup();
       notify('Configurações do grupo salvas!', 'success');
@@ -74,12 +83,12 @@ export function AdminPage() {
     try {
       const state =
         action === 'start'
-          ? await api.queue.start(group.id)
+          ? await api.queue.start(group.id, selectedMode)
           : action === 'restart'
-          ? await api.queue.restart(group.id)
+          ? await api.queue.restart(group.id, selectedMode)
           : action === 'skip'
-          ? await api.queue.skip(group.id)
-          : await api.queue.clear(group.id);
+          ? await api.queue.skip(group.id, selectedMode)
+          : await api.queue.clear(group.id, selectedMode);
       setQueue(state);
       notify(
         action === 'start'
@@ -141,9 +150,59 @@ export function AdminPage() {
         </Link>
       </div>
 
+      {/* Active TV Mode Switch */}
+      <section className="rounded-2xl border border-white/[0.08] bg-[#151520] p-5 space-y-3">
+        <h3 className="font-display text-base font-bold text-white">Modo ativo na TV</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMode('KARAOKE');
+              switchTvMode('KARAOKE');
+            }}
+            className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+              group.settings.activeMode === 'KARAOKE'
+                ? 'border-violet-500 bg-violet-500/15 text-white'
+                : 'border-white/[0.08] bg-[#11111B] text-zinc-300 hover:border-white/[0.18]'
+            }`}
+          >
+            <div className="h-10 w-10 rounded-xl bg-violet-500/20 text-violet-300 flex items-center justify-center shrink-0">
+              <Mic2 className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="font-display text-sm font-bold">Modo Karaokê</p>
+              <p className="text-xs text-zinc-400">Vídeo 16:9 em destaque com contador de preparo</p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMode('PLAYLIST');
+              switchTvMode('PLAYLIST');
+            }}
+            className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+              group.settings.activeMode === 'PLAYLIST'
+                ? 'border-cyan-500 bg-cyan-500/15 text-white'
+                : 'border-white/[0.08] bg-[#11111B] text-zinc-300 hover:border-white/[0.18]'
+            }`}
+          >
+            <div className="h-10 w-10 rounded-xl bg-cyan-500/20 text-cyan-300 flex items-center justify-center shrink-0">
+              <Disc3 className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="font-display text-sm font-bold">Modo Playlist (Jukebox)</p>
+              <p className="text-xs text-zinc-400">Capa em destaque + lista contínua sem pausa</p>
+            </div>
+          </button>
+        </div>
+      </section>
+
       {/* Playback Controls */}
       <section className="rounded-2xl border border-white/[0.08] bg-[#151520] p-5 space-y-4">
-        <h3 className="font-display text-base font-bold text-white">Controle de reprodução</h3>
+        <h3 className="font-display text-base font-bold text-white">
+          Controle de reprodução ({selectedMode === 'PLAYLIST' ? 'Playlist' : 'Karaokê'})
+        </h3>
         <div className="flex flex-wrap gap-3">
           {!queue.currentSong && (
             <button
@@ -266,6 +325,24 @@ export function AdminPage() {
           </div>
 
           <div className="space-y-3">
+            <label className="flex items-center justify-between gap-4 rounded-xl border border-white/[0.07] bg-[#11111B] p-4 cursor-pointer">
+              <div>
+                <p className="text-sm font-semibold text-white">
+                  Tocar Playlist automaticamente quando o Karaokê ficar vazio
+                </p>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Mantém som ambiente (com Playlist padrão de Churrasco caso ninguém tenha adicionado músicas) e volta
+                  automaticamente ao Karaokê assim que alguém pedir uma música para cantar.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={autoPlayPlaylist}
+                onChange={(e) => setAutoPlayPlaylist(e.target.checked)}
+                className="h-5 w-5 accent-[#0891B2] rounded"
+              />
+            </label>
+
             <label className="flex items-center justify-between gap-4 rounded-xl border border-white/[0.07] bg-[#11111B] p-4 cursor-pointer">
               <div>
                 <p className="text-sm font-semibold text-white">Permitir músicas duplicadas na fila ativa</p>

@@ -6,6 +6,7 @@ import type {
   GroupRole,
   GroupSettings,
   GroupSummary,
+  QueueMode,
   QueueState,
   User,
   YouTubeSearchResponse,
@@ -110,13 +111,18 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify(settings),
       }),
+    switchMode: (groupId: number, mode: QueueMode) =>
+      request<GroupSettings>(`/api/groups/${groupId}/mode`, {
+        method: 'PUT',
+        body: JSON.stringify({ mode }),
+      }),
   },
 
   youtube: {
     status: () => request<{ configured: boolean }>('/api/youtube/status'),
-    search: (groupId: number, query: string) =>
+    search: (groupId: number, query: string, mode: QueueMode = 'KARAOKE') =>
       request<YouTubeSearchResponse>(
-        `/api/groups/${groupId}/youtube/search?q=${encodeURIComponent(query)}`
+        `/api/groups/${groupId}/youtube/search?q=${encodeURIComponent(query)}&mode=${mode}`
       ),
     resolve: (groupId: number, url: string) =>
       request<YouTubeVideoResult>(
@@ -125,7 +131,8 @@ export const api = {
   },
 
   queue: {
-    get: (groupId: number) => request<QueueState>(`/api/groups/${groupId}/queue`),
+    get: (groupId: number, mode: QueueMode = 'KARAOKE') =>
+      request<QueueState>(`/api/groups/${groupId}/queue?mode=${mode}`),
     add: (
       groupId: number,
       item: {
@@ -134,35 +141,45 @@ export const api = {
         thumbnailUrl: string;
         channelTitle: string;
         durationSeconds?: number | null;
-      }
+      },
+      mode: QueueMode = 'KARAOKE'
     ) =>
-      request<QueueState>(`/api/groups/${groupId}/queue/items`, {
+      request<QueueState>(`/api/groups/${groupId}/queue/items?mode=${mode}`, {
         method: 'POST',
         body: JSON.stringify(item),
+      }),
+    seedChurrasco: (groupId: number) =>
+      request<QueueState>(`/api/groups/${groupId}/queue/seed-churrasco`, {
+        method: 'POST',
       }),
     remove: (groupId: number, itemId: number) =>
       request<QueueState>(`/api/groups/${groupId}/queue/items/${itemId}`, {
         method: 'DELETE',
       }),
-    reorder: (groupId: number, expectedVersion: number, orderedItemIds: number[]) =>
-      request<QueueState>(`/api/groups/${groupId}/queue/reorder`, {
+    reorder: (
+      groupId: number,
+      expectedVersion: number,
+      orderedItemIds: number[],
+      mode: QueueMode = 'KARAOKE'
+    ) =>
+      request<QueueState>(`/api/groups/${groupId}/queue/reorder?mode=${mode}`, {
         method: 'PUT',
         body: JSON.stringify({ expectedVersion, orderedItemIds }),
       }),
-    start: (groupId: number) =>
-      request<QueueState>(`/api/groups/${groupId}/queue/start`, {
+    start: (groupId: number, mode: QueueMode = 'KARAOKE') =>
+      request<QueueState>(`/api/groups/${groupId}/queue/start?mode=${mode}`, {
         method: 'POST',
       }),
     finish: (groupId: number, itemId: number) =>
       request<QueueState>(`/api/groups/${groupId}/queue/items/${itemId}/finish`, {
         method: 'POST',
       }),
-    skip: (groupId: number) =>
-      request<QueueState>(`/api/groups/${groupId}/queue/skip`, {
+    skip: (groupId: number, mode: QueueMode = 'KARAOKE') =>
+      request<QueueState>(`/api/groups/${groupId}/queue/skip?mode=${mode}`, {
         method: 'POST',
       }),
-    restart: (groupId: number) =>
-      request<QueueState>(`/api/groups/${groupId}/queue/restart`, {
+    restart: (groupId: number, mode: QueueMode = 'KARAOKE') =>
+      request<QueueState>(`/api/groups/${groupId}/queue/restart?mode=${mode}`, {
         method: 'POST',
       }),
     playNow: (groupId: number, itemId: number) =>
@@ -174,8 +191,8 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ reason }),
       }),
-    clear: (groupId: number) =>
-      request<QueueState>(`/api/groups/${groupId}/queue/clear`, {
+    clear: (groupId: number, mode: QueueMode = 'KARAOKE') =>
+      request<QueueState>(`/api/groups/${groupId}/queue/clear?mode=${mode}`, {
         method: 'DELETE',
       }),
   },

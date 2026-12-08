@@ -23,7 +23,8 @@ import type { YouTubeVideoResult } from '../types/api';
 import { formatDuration } from '../utils/format';
 
 export function SearchPage() {
-  const { group, queue, setQueue } = useGroupContext();
+  const { group, queue, selectedMode, setQueue } = useGroupContext();
+  const isPlaylist = selectedMode === 'PLAYLIST';
   const { notify } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -58,7 +59,7 @@ export function SearchPage() {
           const resolved = await api.youtube.resolve(group.id, cleaned);
           setResults([resolved]);
         } else {
-          const res = await api.youtube.search(group.id, cleaned);
+          const res = await api.youtube.search(group.id, cleaned, selectedMode);
           setResults(res.items);
         }
       } catch (err) {
@@ -68,7 +69,7 @@ export function SearchPage() {
         setLoading(false);
       }
     },
-    [group.id]
+    [group.id, selectedMode]
   );
 
   const handleAddByUrl = async (e: React.FormEvent) => {
@@ -79,17 +80,24 @@ export function SearchPage() {
     setError(null);
     try {
       const video = await api.youtube.resolve(group.id, cleaned);
-      const updated = await api.queue.add(group.id, {
-        videoId: video.videoId,
-        title: video.title,
-        thumbnailUrl: video.thumbnailUrl,
-        channelTitle: video.channelTitle,
-        durationSeconds: video.durationSeconds,
-      });
+      const updated = await api.queue.add(
+        group.id,
+        {
+          videoId: video.videoId,
+          title: video.title,
+          thumbnailUrl: video.thumbnailUrl,
+          channelTitle: video.channelTitle,
+          durationSeconds: video.durationSeconds,
+        },
+        selectedMode
+      );
       setQueue(updated);
       setAddedIds((prev) => new Set(prev).add(video.videoId));
       setYoutubeUrl('');
-      notify(`"${video.title}" adicionada à fila!`, 'success');
+      notify(
+        `"${video.title}" adicionada ${isPlaylist ? 'à Playlist' : 'à fila do Karaokê'}!`,
+        'success'
+      );
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Não foi possível adicionar este link.', 'error');
     } finally {
@@ -116,16 +124,23 @@ export function SearchPage() {
   const handleAdd = async (video: YouTubeVideoResult) => {
     setAddingId(video.videoId);
     try {
-      const updated = await api.queue.add(group.id, {
-        videoId: video.videoId,
-        title: video.title,
-        thumbnailUrl: video.thumbnailUrl,
-        channelTitle: video.channelTitle,
-        durationSeconds: video.durationSeconds,
-      });
+      const updated = await api.queue.add(
+        group.id,
+        {
+          videoId: video.videoId,
+          title: video.title,
+          thumbnailUrl: video.thumbnailUrl,
+          channelTitle: video.channelTitle,
+          durationSeconds: video.durationSeconds,
+        },
+        selectedMode
+      );
       setQueue(updated);
       setAddedIds((prev) => new Set(prev).add(video.videoId));
-      notify(`"${video.title}" adicionada à fila!`, 'success');
+      notify(
+        `"${video.title}" adicionada ${isPlaylist ? 'à Playlist' : 'à fila do Karaokê'}!`,
+        'success'
+      );
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Não foi possível adicionar a música.', 'error');
     } finally {
@@ -141,10 +156,13 @@ export function SearchPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="font-display text-2xl font-extrabold text-white">Pesquisar músicas</h2>
+        <h2 className="font-display text-2xl font-extrabold text-white">
+          {isPlaylist ? 'Pesquisar músicas para a Playlist' : 'Pesquisar músicas (Karaokê)'}
+        </h2>
         <p className="text-sm text-zinc-400 mt-1">
-          Pesquise por nome da música, artista, palavras-chave ou um trecho da letra — buscamos automaticamente a
-          versão karaokê no YouTube.
+          {isPlaylist
+            ? 'Busque músicas originais, clipes ou versões ao vivo para tocar na Playlist da festa.'
+            : 'Pesquise por nome da música, artista, palavras-chave ou um trecho da letra — buscamos automaticamente a versão karaokê no YouTube.'}
         </p>
       </div>
 
@@ -156,14 +174,26 @@ export function SearchPage() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder='Ex: "Evidências", "Legião Urbana" ou "nessa loucura de dizer que não te quero"'
-            className="w-full rounded-2xl border border-white/[0.12] bg-[#161622] pl-12 pr-4 py-3.5 text-sm text-white placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20"
+            placeholder={
+              isPlaylist
+                ? 'Ex: "Deixa Acontecer Revelação", "Cheia de Manias" ou qualquer música...'
+                : 'Ex: "Evidências", "Legião Urbana" ou "nessa loucura de dizer que não te quero"'
+            }
+            className={`w-full rounded-2xl border border-white/[0.12] bg-[#161622] pl-12 pr-4 py-3.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2 ${
+              isPlaylist
+                ? 'focus:border-cyan-500 focus:ring-cyan-500/20'
+                : 'focus:border-violet-500 focus:ring-violet-500/20'
+            }`}
           />
         </div>
         <button
           type="submit"
           disabled={loading}
-          className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-60 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/20 transition-all cursor-pointer shrink-0"
+          className={`inline-flex items-center justify-center gap-2 rounded-2xl disabled:opacity-60 px-6 py-3.5 text-sm font-semibold text-white shadow-lg transition-all cursor-pointer shrink-0 ${
+            isPlaylist
+              ? 'bg-[#0891B2] hover:bg-[#0E7490] shadow-cyan-600/20'
+              : 'bg-[#7C3AED] hover:bg-[#6D28D9] shadow-violet-600/20'
+          }`}
         >
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
           Pesquisar
@@ -353,7 +383,8 @@ export function SearchPage() {
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <p className="text-xs text-zinc-400">
-              Mostrando <strong className="text-white">{results.length}</strong> resultado(s) de karaokê
+              Mostrando <strong className="text-white">{results.length}</strong> resultado(s){' '}
+              {isPlaylist ? 'para a Playlist' : 'de karaokê'}
             </p>
             <button
               type="button"

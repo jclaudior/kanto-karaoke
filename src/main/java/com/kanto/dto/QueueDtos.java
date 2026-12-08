@@ -2,6 +2,7 @@ package com.kanto.dto;
 
 import com.kanto.domain.QueueItem;
 import com.kanto.domain.QueueItemStatus;
+import com.kanto.domain.QueueMode;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -51,6 +52,7 @@ public final class QueueDtos {
     public record QueueItemResponse(
             Long id,
             Long groupId,
+            QueueMode queueType,
             String videoId,
             String title,
             String thumbnailUrl,
@@ -69,6 +71,7 @@ public final class QueueDtos {
             return new QueueItemResponse(
                     item.getId(),
                     item.getGroup().getId(),
+                    item.getQueueType(),
                     item.getVideoId(),
                     item.getTitle(),
                     item.getThumbnailUrl(),
@@ -88,6 +91,7 @@ public final class QueueDtos {
 
     public record QueueStateResponse(
             Long groupId,
+            QueueMode queueType,
             long queueVersion,
             QueueItemResponse currentSong,
             List<QueueItemResponse> upcomingSongs,

@@ -1,5 +1,7 @@
 export type GroupRole = 'ADMIN' | 'PARTICIPANT';
 
+export type QueueMode = 'KARAOKE' | 'PLAYLIST';
+
 export type QueueItemStatus = 'WAITING' | 'PLAYING' | 'PLAYED' | 'REMOVED' | 'ERROR';
 
 export type AuditAction =
@@ -12,6 +14,7 @@ export type AuditAction =
   | 'PLAYBACK_ERROR'
   | 'QUEUE_CLEARED'
   | 'SETTINGS_UPDATED'
+  | 'MODE_CHANGED'
   | 'MEMBER_REMOVED'
   | 'MEMBER_ROLE_CHANGED';
 
@@ -27,6 +30,8 @@ export interface GroupSettings {
   allowDuplicateSongs: boolean;
   allowParticipantReorder: boolean;
   songTransitionSeconds: number;
+  activeMode: QueueMode;
+  autoPlayPlaylistWhenKaraokeEmpty: boolean;
 }
 
 export interface GroupSummary {
@@ -85,6 +90,7 @@ export interface YouTubeSearchResponse {
 export interface QueueItem {
   id: number;
   groupId: number;
+  queueType?: QueueMode;
   videoId: string;
   title: string;
   thumbnailUrl: string;
@@ -102,6 +108,7 @@ export interface QueueItem {
 
 export interface QueueState {
   groupId: number;
+  queueType?: QueueMode;
   queueVersion: number;
   currentSong: QueueItem | null;
   upcomingSongs: QueueItem[];
@@ -131,6 +138,7 @@ export interface RealtimeEvent {
     | 'SONG_RESTARTED'
     | 'SONG_FINISHED'
     | 'SONG_SKIPPED'
+    | 'MODE_CHANGED'
     | 'MEMBER_JOINED'
     | 'MEMBER_LEFT';
   groupId: number;

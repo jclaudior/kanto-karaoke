@@ -96,6 +96,9 @@ describe('KANTO Frontend Flows', () => {
         maxPendingSongsPerUser: 2,
         allowDuplicateSongs: false,
         allowParticipantReorder: true,
+        songTransitionSeconds: 10,
+        activeMode: 'KARAOKE',
+        autoPlayPlaylistWhenKaraokeEmpty: true,
       },
       shareUrl: 'http://localhost:8080/?invite=ABC123',
       createdAt: '2026-12-07T20:00:00Z',
@@ -108,8 +111,8 @@ describe('KANTO Frontend Flows', () => {
       }
       if (url.endsWith('/api/groups/10')) return mockJsonResponse(groupDetail);
       if (url.endsWith('/api/groups/10/members')) return mockJsonResponse([]);
-      if (url.endsWith('/api/groups/10/queue')) {
-        return mockJsonResponse({ groupId: 10, queueVersion: 1, currentSong: null, upcomingSongs: [], totalPending: 0 });
+      if (url.startsWith('/api/groups/10/queue?')) {
+        return mockJsonResponse({ groupId: 10, queueType: 'KARAOKE', queueVersion: 1, currentSong: null, upcomingSongs: [], totalPending: 0 });
       }
       if (url.includes('/api/groups/10/youtube/search')) {
         return mockJsonResponse({
@@ -127,7 +130,7 @@ describe('KANTO Frontend Flows', () => {
           ],
         });
       }
-      if (url.endsWith('/api/groups/10/queue/items') && init?.method === 'POST') {
+      if (url.startsWith('/api/groups/10/queue/items') && init?.method === 'POST') {
         return mockJsonResponse(
           {
             groupId: 10,
@@ -203,6 +206,9 @@ describe('KANTO Frontend Flows', () => {
         maxPendingSongsPerUser: 2,
         allowDuplicateSongs: false,
         allowParticipantReorder: true,
+        songTransitionSeconds: 10,
+        activeMode: 'KARAOKE',
+        autoPlayPlaylistWhenKaraokeEmpty: true,
       },
       shareUrl: 'http://localhost:8080/?invite=ABC123',
       createdAt: '2026-12-07T20:00:00Z',
@@ -258,8 +264,8 @@ describe('KANTO Frontend Flows', () => {
       }
       if (url.endsWith('/api/groups/10')) return mockJsonResponse(groupDetail);
       if (url.endsWith('/api/groups/10/members')) return mockJsonResponse([]);
-      if (url.endsWith('/api/groups/10/queue')) return mockJsonResponse(queueState);
-      if (url.endsWith('/api/groups/10/queue/reorder') && init?.method === 'PUT') {
+      if (url.startsWith('/api/groups/10/queue?')) return mockJsonResponse(queueState);
+      if (url.startsWith('/api/groups/10/queue/reorder') && init?.method === 'PUT') {
         return mockJsonResponse({ ...queueState, queueVersion: 4 });
       }
       return mockJsonResponse({});
@@ -291,7 +297,7 @@ describe('KANTO Frontend Flows', () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/groups/10/queue/reorder',
+        '/api/groups/10/queue/reorder?mode=KARAOKE',
         expect.objectContaining({ method: 'PUT' })
       );
     });

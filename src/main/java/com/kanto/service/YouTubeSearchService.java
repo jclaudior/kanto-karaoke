@@ -1,5 +1,6 @@
 package com.kanto.service;
 
+import com.kanto.domain.QueueMode;
 import com.kanto.dto.YouTubeDtos.YouTubeSearchResponse;
 import com.kanto.dto.YouTubeDtos.YouTubeVideoResult;
 import com.kanto.exception.ApiException;
@@ -50,6 +51,7 @@ public class YouTubeSearchService {
     private final int maxResults;
 
     private final Map<String, CacheEntry> cache = new ConcurrentHashMap<>();
+    private volatile List<YouTubeVideoResult> cachedChurrascoPlaylist;
 
     public YouTubeSearchService(
             GroupAuthorizationService authorizationService,
@@ -172,8 +174,13 @@ public class YouTubeSearchService {
     }
 
     public YouTubeSearchResponse search(Long groupId, Long userId, String rawQuery) {
+        return search(groupId, userId, rawQuery, QueueMode.KARAOKE);
+    }
+
+    public YouTubeSearchResponse search(Long groupId, Long userId, String rawQuery, QueueMode mode) {
         authorizationService.requireMembership(groupId, userId);
 
+        QueueMode effectiveMode = mode == null ? QueueMode.KARAOKE : mode;
         String query = sanitizeQuery(rawQuery);
         if (query.length() < 2) {
             throw ApiException.badRequest("INVALID_QUERY", "Digite pelo menos 2 caracteres para pesquisar.");
@@ -189,23 +196,24 @@ public class YouTubeSearchService {
             );
         }
 
-        String karaokeQuery = buildKaraokeQuery(query);
-        String cacheKey = normalizeForMatch(karaokeQuery);
+        String effectiveQuery = effectiveMode == QueueMode.KARAOKE ? buildKaraokeQuery(query) : query;
+        String cacheKey = effectiveMode.name() + ":" + normalizeForMatch(effectiveQuery);
         CacheEntry cached = cache.get(cacheKey);
         if (cached != null && !cached.isExpired()) {
             return new YouTubeSearchResponse(query, true, cached.items);
         }
 
-        List<YouTubeVideoResult> results = fetchFromYouTube(karaokeQuery);
-        // Fallback for very specific lyric snippets when appending "karaoke" yields no matches
-        if (results.isEmpty() && !karaokeQuery.equalsIgnoreCase(query)) {
+        List<YouTubeVideoResult> results = fetchFromYouTube(effectiveQuery);
+        if (effectiveMode == QueueMode.KARAOKE && results.isEmpty() && !effectiveQuery.equalsIgnoreCase(query)) {
             results = fetchFromYouTube(query + " letra");
         }
-        if (results.isEmpty() && !karaokeQuery.equalsIgnoreCase(query)) {
+        if (effectiveMode == QueueMode.KARAOKE && results.isEmpty() && !effectiveQuery.equalsIgnoreCase(query)) {
             results = fetchFromYouTube(query);
         }
 
-        List<YouTubeVideoResult> ranked = rankForKaraoke(results);
+        List<YouTubeVideoResult> ranked = effectiveMode == QueueMode.KARAOKE
+                ? rankForKaraoke(results)
+                : rankForPlaylist(results);
         if (ranked.size() > maxResults) {
             ranked = ranked.subList(0, maxResults);
         }
@@ -215,6 +223,78 @@ public class YouTubeSearchService {
         }
         cache.put(cacheKey, new CacheEntry(ranked, Instant.now().plusSeconds(cacheTtlSeconds)));
         return new YouTubeSearchResponse(query, false, ranked);
+    }
+
+    public List<YouTubeVideoResult> resolveDefaultChurrascoPlaylist() {
+        List<YouTubeVideoResult> existing = cachedChurrascoPlaylist;
+        if (existing != null && !existing.isEmpty()) {
+            return existing;
+        }
+        List<YouTubeVideoResult> resolved = new ArrayList<>();
+        for (DefaultPlaylistCatalog.ChurrascoSeed seed : DefaultPlaylistCatalog.CHURRASCO_SEEDS) {
+            YouTubeVideoResult found = null;
+            if (isConfigured()) {
+                try {
+                    List<YouTubeVideoResult> hits = rankForPlaylist(fetchFromYouTube(seed.query() + " oficial", 4));
+                    if (!hits.isEmpty()) {
+                        found = hits.get(0);
+                    }
+                } catch (Exception ex) {
+                    log.warn("Could not resolve default churrasco track '{}': {}", seed.query(), ex.getMessage());
+                }
+            }
+            if (found != null) {
+                resolved.add(found);
+            } else {
+                resolved.add(new YouTubeVideoResult(
+                        seed.fallbackVideoId(),
+                        seed.fallbackTitle(),
+                        seed.fallbackChannel(),
+                        seed.fallbackThumbnailUrl(),
+                        seed.fallbackDurationSeconds(),
+                        true
+                ));
+            }
+        }
+        if (isConfigured()) {
+            cachedChurrascoPlaylist = List.copyOf(resolved);
+        }
+        return resolved;
+    }
+
+    static List<YouTubeVideoResult> rankForPlaylist(List<YouTubeVideoResult> items) {
+        if (items.size() <= 1) return items;
+        record Scored(YouTubeVideoResult item, int score, int originalIndex) {}
+        List<Scored> scored = new ArrayList<>(items.size());
+        for (int i = 0; i < items.size(); i++) {
+            YouTubeVideoResult item = items.get(i);
+            scored.add(new Scored(item, scorePlaylistRelevance(item), i));
+        }
+        scored.sort(Comparator.comparingInt(Scored::score).reversed().thenComparingInt(Scored::originalIndex));
+        return scored.stream().map(Scored::item).toList();
+    }
+
+    static int scorePlaylistRelevance(YouTubeVideoResult item) {
+        String titleNorm = normalizeForMatch(item.title());
+        String channelNorm = normalizeForMatch(item.channelTitle());
+        int score = 0;
+
+        if (titleNorm.contains("oficial") || titleNorm.contains("official") || channelNorm.contains("vevo") || channelNorm.contains("topic")) {
+            score += 25;
+        }
+        if (titleNorm.contains("clipe") || titleNorm.contains("ao vivo") || titleNorm.contains("audio")) {
+            score += 12;
+        }
+        if (KARAOKE_TERM_PATTERN.matcher(titleNorm).find() || KARAOKE_TERM_PATTERN.matcher(channelNorm).find()) {
+            score -= 40;
+        }
+        if (NON_KARAOKE_PENALTY_PATTERN.matcher(titleNorm).find()) {
+            score -= 35;
+        }
+        if (item.durationSeconds() != null && item.durationSeconds() < 60) {
+            score -= 20;
+        }
+        return score;
     }
 
     static String sanitizeQuery(String rawQuery) {
@@ -278,7 +358,10 @@ public class YouTubeSearchService {
     }
 
     private List<YouTubeVideoResult> fetchFromYouTube(String query) {
-        int fetchLimit = Math.min(maxResults + 6, 20);
+        return fetchFromYouTube(query, Math.min(maxResults + 6, 20));
+    }
+
+    private List<YouTubeVideoResult> fetchFromYouTube(String query, int fetchLimit) {
         URI searchUri = UriComponentsBuilder.fromUriString(apiBaseUrl + "/search")
                 .queryParam("part", "snippet")
                 .queryParam("type", "video")

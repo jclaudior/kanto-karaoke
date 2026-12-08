@@ -1,5 +1,6 @@
 package com.kanto.controller;
 
+import com.kanto.domain.QueueMode;
 import com.kanto.dto.QueueDtos.*;
 import com.kanto.security.KantoUserPrincipal;
 import com.kanto.service.QueueService;
@@ -22,19 +23,29 @@ public class QueueController {
     @GetMapping
     public QueueStateResponse getQueue(
             @AuthenticationPrincipal KantoUserPrincipal principal,
-            @PathVariable Long groupId
+            @PathVariable Long groupId,
+            @RequestParam(value = "mode", defaultValue = "KARAOKE") QueueMode mode
     ) {
-        return queueService.getQueueState(groupId, principal.getId());
+        return queueService.getQueueState(groupId, principal.getId(), mode);
     }
 
     @PostMapping("/items")
     public ResponseEntity<QueueStateResponse> addItem(
             @AuthenticationPrincipal KantoUserPrincipal principal,
             @PathVariable Long groupId,
+            @RequestParam(value = "mode", defaultValue = "KARAOKE") QueueMode mode,
             @Valid @RequestBody AddQueueItemRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(queueService.addSong(groupId, principal.getId(), request));
+                .body(queueService.addSong(groupId, principal.getId(), request, mode));
+    }
+
+    @PostMapping("/seed-churrasco")
+    public QueueStateResponse seedChurrasco(
+            @AuthenticationPrincipal KantoUserPrincipal principal,
+            @PathVariable Long groupId
+    ) {
+        return queueService.seedChurrascoPlaylist(groupId, principal.getId());
     }
 
     @DeleteMapping("/items/{itemId}")
@@ -50,17 +61,19 @@ public class QueueController {
     public QueueStateResponse reorder(
             @AuthenticationPrincipal KantoUserPrincipal principal,
             @PathVariable Long groupId,
+            @RequestParam(value = "mode", defaultValue = "KARAOKE") QueueMode mode,
             @Valid @RequestBody ReorderQueueRequest request
     ) {
-        return queueService.reorderQueue(groupId, principal.getId(), request);
+        return queueService.reorderQueue(groupId, principal.getId(), request, mode);
     }
 
     @PostMapping("/start")
     public QueueStateResponse startPlayback(
             @AuthenticationPrincipal KantoUserPrincipal principal,
-            @PathVariable Long groupId
+            @PathVariable Long groupId,
+            @RequestParam(value = "mode", defaultValue = "KARAOKE") QueueMode mode
     ) {
-        return queueService.startPlayback(groupId, principal.getId());
+        return queueService.startPlayback(groupId, principal.getId(), mode);
     }
 
     @PostMapping("/items/{itemId}/finish")
@@ -75,17 +88,19 @@ public class QueueController {
     @PostMapping("/skip")
     public QueueStateResponse skipSong(
             @AuthenticationPrincipal KantoUserPrincipal principal,
-            @PathVariable Long groupId
+            @PathVariable Long groupId,
+            @RequestParam(value = "mode", defaultValue = "KARAOKE") QueueMode mode
     ) {
-        return queueService.skipCurrentSong(groupId, principal.getId());
+        return queueService.skipCurrentSong(groupId, principal.getId(), mode);
     }
 
     @PostMapping("/restart")
     public QueueStateResponse restartSong(
             @AuthenticationPrincipal KantoUserPrincipal principal,
-            @PathVariable Long groupId
+            @PathVariable Long groupId,
+            @RequestParam(value = "mode", defaultValue = "KARAOKE") QueueMode mode
     ) {
-        return queueService.restartCurrentSong(groupId, principal.getId());
+        return queueService.restartCurrentSong(groupId, principal.getId(), mode);
     }
 
     @PostMapping("/items/{itemId}/play-now")
@@ -110,8 +125,9 @@ public class QueueController {
     @DeleteMapping("/clear")
     public QueueStateResponse clearQueue(
             @AuthenticationPrincipal KantoUserPrincipal principal,
-            @PathVariable Long groupId
+            @PathVariable Long groupId,
+            @RequestParam(value = "mode", defaultValue = "KARAOKE") QueueMode mode
     ) {
-        return queueService.clearQueue(groupId, principal.getId());
+        return queueService.clearQueue(groupId, principal.getId(), mode);
     }
 }

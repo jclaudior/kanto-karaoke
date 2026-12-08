@@ -41,6 +41,10 @@ public class QueueItem {
     @Column(nullable = false, length = 20)
     private QueueItemStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "queue_type", nullable = false, length = 20)
+    private QueueMode queueType = QueueMode.KARAOKE;
+
     @Column(name = "error_reason", length = 255)
     private String errorReason;
 
@@ -95,6 +99,9 @@ public class QueueItem {
 
     public QueueItemStatus getStatus() { return status; }
     public void setStatus(QueueItemStatus status) { this.status = status; }
+
+    public QueueMode getQueueType() { return queueType; }
+    public void setQueueType(QueueMode queueType) { this.queueType = queueType; }
 
     public String getErrorReason() { return errorReason; }
     public void setErrorReason(String errorReason) { this.errorReason = errorReason; }

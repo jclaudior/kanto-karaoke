@@ -3,6 +3,7 @@ package com.kanto.service;
 import com.kanto.domain.*;
 import com.kanto.dto.QueueDtos.*;
 import com.kanto.dto.RealtimeEvent;
+import com.kanto.dto.YouTubeDtos.YouTubeVideoResult;
 import com.kanto.exception.ApiException;
 import com.kanto.repository.GroupSettingsRepository;
 import com.kanto.repository.KaraokeGroupRepository;
@@ -25,6 +26,7 @@ public class QueueService {
     private final GroupAuthorizationService authorizationService;
     private final AuditLogService auditLogService;
     private final RealtimeEventService realtimeEventService;
+    private final YouTubeSearchService youTubeSearchService;
 
     public QueueService(
             KaraokeGroupRepository groupRepository,
@@ -32,7 +34,8 @@ public class QueueService {
             QueueItemRepository queueItemRepository,
             GroupAuthorizationService authorizationService,
             AuditLogService auditLogService,
-            RealtimeEventService realtimeEventService
+            RealtimeEventService realtimeEventService,
+            YouTubeSearchService youTubeSearchService
     ) {
         this.groupRepository = groupRepository;
         this.settingsRepository = settingsRepository;
@@ -40,16 +43,18 @@ public class QueueService {
         this.authorizationService = authorizationService;
         this.auditLogService = auditLogService;
         this.realtimeEventService = realtimeEventService;
+        this.youTubeSearchService = youTubeSearchService;
     }
 
     @Transactional(readOnly = true)
-    public QueueStateResponse getQueueState(Long groupId, Long userId) {
+    public QueueStateResponse getQueueState(Long groupId, Long userId, QueueMode mode) {
         GroupMember membership = authorizationService.requireMembership(groupId, userId);
-        return buildQueueState(membership.getGroup());
+        return buildQueueState(membership.getGroup(), safeMode(mode));
     }
 
     @Transactional
-    public QueueStateResponse addSong(Long groupId, Long userId, AddQueueItemRequest request) {
+    public QueueStateResponse addSong(Long groupId, Long userId, AddQueueItemRequest request, QueueMode mode) {
+        QueueMode queueType = safeMode(mode);
         GroupMember member = authorizationService.requireMembership(groupId, userId);
         KaraokeGroup group = lockGroup(groupId);
         GroupSettings settings = settingsRepository.findByGroupId(groupId)
@@ -57,8 +62,9 @@ public class QueueService {
 
         String cleanVideoId = request.videoId().trim();
         if (!settings.isAllowDuplicateSongs()) {
-            boolean duplicate = queueItemRepository.existsByGroupIdAndVideoIdAndStatusIn(
+            boolean duplicate = queueItemRepository.existsByGroupIdAndQueueTypeAndVideoIdAndStatusIn(
                     groupId,
+                    queueType,
                     cleanVideoId,
                     List.of(QueueItemStatus.WAITING, QueueItemStatus.PLAYING)
             );
@@ -68,8 +74,8 @@ public class QueueService {
         }
 
         if (settings.getMaxPendingSongsPerUser() > 0) {
-            long userPending = queueItemRepository.countByGroupIdAndRequestedByIdAndStatus(
-                    groupId, userId, QueueItemStatus.WAITING
+            long userPending = queueItemRepository.countByGroupIdAndQueueTypeAndRequestedByIdAndStatus(
+                    groupId, queueType, userId, QueueItemStatus.WAITING
             );
             if (userPending >= settings.getMaxPendingSongsPerUser()) {
                 throw ApiException.badRequest(
@@ -79,11 +85,14 @@ public class QueueService {
             }
         }
 
-        List<QueueItem> waiting = queueItemRepository.findByGroupIdAndStatusOrdered(groupId, QueueItemStatus.WAITING);
+        List<QueueItem> waiting = queueItemRepository.findByGroupIdAndQueueTypeAndStatusOrdered(
+                groupId, queueType, QueueItemStatus.WAITING
+        );
         int nextPosition = waiting.size() + 1;
 
         QueueItem item = new QueueItem();
         item.setGroup(group);
+        item.setQueueType(queueType);
         item.setVideoId(cleanVideoId);
         item.setTitle(request.title().trim());
         item.setThumbnailUrl(request.thumbnailUrl().trim());
@@ -97,17 +106,18 @@ public class QueueService {
         group.incrementQueueVersion();
         groupRepository.save(group);
 
+        String modeLabel = queueType == QueueMode.PLAYLIST ? "na Playlist" : "no Karaokê";
         auditLogService.record(
                 group,
                 member.getUser(),
                 AuditAction.SONG_ADDED,
-                member.getUser().getDisplayName() + " adicionou \"" + item.getTitle() + "\".",
+                member.getUser().getDisplayName() + " adicionou \"" + item.getTitle() + "\" " + modeLabel + ".",
                 "Adicionada na posição " + nextPosition + ".",
                 null,
                 snapshotItem(item)
         );
 
-        QueueStateResponse state = buildQueueState(group);
+        QueueStateResponse state = buildQueueState(group, queueType);
         realtimeEventService.publishAfterCommit(
                 groupId,
                 RealtimeEvent.of(
@@ -115,7 +125,27 @@ public class QueueService {
                         groupId,
                         group.getQueueVersion(),
                         member.getUser().getDisplayName(),
-                        member.getUser().getDisplayName() + " adicionou \"" + item.getTitle() + "\".",
+                        member.getUser().getDisplayName() + " adicionou \"" + item.getTitle() + "\" " + modeLabel + ".",
+                        state
+                )
+        );
+        return state;
+    }
+
+    @Transactional
+    public QueueStateResponse seedChurrascoPlaylist(Long groupId, Long userId) {
+        GroupMember member = authorizationService.requireMembership(groupId, userId);
+        KaraokeGroup group = lockGroup(groupId);
+        seedChurrascoIfEmptyInternal(group, member.getUser(), true);
+        QueueStateResponse state = buildQueueState(group, QueueMode.PLAYLIST);
+        realtimeEventService.publishAfterCommit(
+                groupId,
+                RealtimeEvent.of(
+                        "QUEUE_UPDATED",
+                        groupId,
+                        group.getQueueVersion(),
+                        member.getUser().getDisplayName(),
+                        "Playlist de Churrasco carregada!",
                         state
                 )
         );
@@ -129,6 +159,8 @@ public class QueueService {
 
         QueueItem item = queueItemRepository.findByIdAndGroupId(itemId, groupId)
                 .orElseThrow(() -> ApiException.notFound("Música não encontrada na fila."));
+
+        QueueMode queueType = item.getQueueType();
 
         if (item.getStatus() != QueueItemStatus.WAITING) {
             throw ApiException.badRequest("CANNOT_REMOVE_ITEM", "Apenas músicas pendentes podem ser removidas da fila.");
@@ -145,7 +177,7 @@ public class QueueService {
         item.setPosition(0);
         queueItemRepository.save(item);
 
-        compactWaitingPositions(groupId);
+        compactWaitingPositions(groupId, queueType);
         group.incrementQueueVersion();
         groupRepository.save(group);
 
@@ -159,7 +191,7 @@ public class QueueService {
                 snapshotItem(item)
         );
 
-        QueueStateResponse state = buildQueueState(group);
+        QueueStateResponse state = buildQueueState(group, queueType);
         realtimeEventService.publishAfterCommit(
                 groupId,
                 RealtimeEvent.of(
@@ -175,7 +207,8 @@ public class QueueService {
     }
 
     @Transactional
-    public QueueStateResponse reorderQueue(Long groupId, Long userId, ReorderQueueRequest request) {
+    public QueueStateResponse reorderQueue(Long groupId, Long userId, ReorderQueueRequest request, QueueMode mode) {
+        QueueMode queueType = safeMode(mode);
         GroupMember member = authorizationService.requireMembership(groupId, userId);
         KaraokeGroup group = lockGroup(groupId);
 
@@ -193,7 +226,9 @@ public class QueueService {
             );
         }
 
-        List<QueueItem> currentWaiting = queueItemRepository.findByGroupIdAndStatusOrdered(groupId, QueueItemStatus.WAITING);
+        List<QueueItem> currentWaiting = queueItemRepository.findByGroupIdAndQueueTypeAndStatusOrdered(
+                groupId, queueType, QueueItemStatus.WAITING
+        );
         List<Long> requestedIds = request.orderedItemIds();
 
         Set<Long> uniqueRequested = new LinkedHashSet<>(requestedIds);
@@ -233,17 +268,18 @@ public class QueueService {
         group.incrementQueueVersion();
         groupRepository.save(group);
 
+        String modeLabel = queueType == QueueMode.PLAYLIST ? " (Playlist)" : "";
         auditLogService.record(
                 group,
                 member.getUser(),
                 AuditAction.QUEUE_REORDERED,
-                member.getUser().getDisplayName() + " reorganizou a fila.",
+                member.getUser().getDisplayName() + " reorganizou a fila" + modeLabel + ".",
                 movementDetails,
                 beforeSnapshot,
                 afterSnapshot
         );
 
-        QueueStateResponse state = buildQueueState(group);
+        QueueStateResponse state = buildQueueState(group, queueType);
         realtimeEventService.publishAfterCommit(
                 groupId,
                 RealtimeEvent.of(
@@ -251,7 +287,7 @@ public class QueueService {
                         groupId,
                         group.getQueueVersion(),
                         member.getUser().getDisplayName(),
-                        member.getUser().getDisplayName() + " reorganizou a fila.",
+                        member.getUser().getDisplayName() + " reorganizou a fila" + modeLabel + ".",
                         state
                 )
         );
@@ -259,24 +295,30 @@ public class QueueService {
     }
 
     @Transactional
-    public QueueStateResponse startPlayback(Long groupId, Long userId) {
+    public QueueStateResponse startPlayback(Long groupId, Long userId, QueueMode mode) {
+        QueueMode queueType = safeMode(mode);
         GroupMember member = authorizationService.requireMembership(groupId, userId);
         KaraokeGroup group = lockGroup(groupId);
 
-        Optional<QueueItem> alreadyPlaying = queueItemRepository.findCurrentPlaying(groupId);
+        Optional<QueueItem> alreadyPlaying = queueItemRepository.findCurrentPlaying(groupId, queueType);
         if (alreadyPlaying.isPresent()) {
-            return buildQueueState(group);
+            return buildQueueState(group, queueType);
         }
 
-        QueueItem started = promoteNextWaiting(group, member.getUser());
+        // Auto-seed default Churrasco playlist when starting an empty Playlist!
+        if (queueType == QueueMode.PLAYLIST) {
+            seedChurrascoIfEmptyInternal(group, member.getUser(), false);
+        }
+
+        QueueItem started = promoteNextWaiting(group, queueType, member.getUser());
         if (started == null) {
-            return buildQueueState(group);
+            return buildQueueState(group, queueType);
         }
 
         group.incrementQueueVersion();
         groupRepository.save(group);
 
-        QueueStateResponse state = buildQueueState(group);
+        QueueStateResponse state = buildQueueState(group, queueType);
         realtimeEventService.publishAfterCommit(
                 groupId,
                 RealtimeEvent.of(
@@ -299,9 +341,10 @@ public class QueueService {
         QueueItem item = queueItemRepository.findByIdAndGroupId(itemId, groupId)
                 .orElseThrow(() -> ApiException.notFound("Música não encontrada."));
 
+        QueueMode queueType = item.getQueueType();
+
         if (item.getStatus() != QueueItemStatus.PLAYING) {
-            // Idempotent when multiple TV windows report end of the same song
-            return buildQueueState(group);
+            return buildQueueState(group, queueType);
         }
 
         Map<String, Object> before = snapshotItem(item);
@@ -319,12 +362,17 @@ public class QueueService {
                 snapshotItem(item)
         );
 
-        QueueItem next = promoteNextWaiting(group, member.getUser());
+        // If Playlist runs empty, auto-reseed Churrasco defaults so ambient music never dies!
+        if (queueType == QueueMode.PLAYLIST) {
+            seedChurrascoIfEmptyInternal(group, member.getUser(), false);
+        }
+
+        QueueItem next = promoteNextWaiting(group, queueType, member.getUser());
 
         group.incrementQueueVersion();
         groupRepository.save(group);
 
-        QueueStateResponse state = buildQueueState(group);
+        QueueStateResponse state = buildQueueState(group, queueType);
         realtimeEventService.publishAfterCommit(
                 groupId,
                 RealtimeEvent.of(
@@ -342,11 +390,12 @@ public class QueueService {
     }
 
     @Transactional
-    public QueueStateResponse skipCurrentSong(Long groupId, Long userId) {
+    public QueueStateResponse skipCurrentSong(Long groupId, Long userId, QueueMode mode) {
+        QueueMode queueType = safeMode(mode);
         GroupMember admin = authorizationService.requireAdmin(groupId, userId);
         KaraokeGroup group = lockGroup(groupId);
 
-        Optional<QueueItem> currentOpt = queueItemRepository.findCurrentPlaying(groupId);
+        Optional<QueueItem> currentOpt = queueItemRepository.findCurrentPlaying(groupId, queueType);
         if (currentOpt.isPresent()) {
             QueueItem current = currentOpt.get();
             Map<String, Object> before = snapshotItem(current);
@@ -365,11 +414,11 @@ public class QueueService {
             );
         }
 
-        QueueItem next = promoteNextWaiting(group, admin.getUser());
+        QueueItem next = promoteNextWaiting(group, queueType, admin.getUser());
         group.incrementQueueVersion();
         groupRepository.save(group);
 
-        QueueStateResponse state = buildQueueState(group);
+        QueueStateResponse state = buildQueueState(group, queueType);
         realtimeEventService.publishAfterCommit(
                 groupId,
                 RealtimeEvent.of(
@@ -387,11 +436,12 @@ public class QueueService {
     }
 
     @Transactional
-    public QueueStateResponse restartCurrentSong(Long groupId, Long userId) {
+    public QueueStateResponse restartCurrentSong(Long groupId, Long userId, QueueMode mode) {
+        QueueMode queueType = safeMode(mode);
         GroupMember admin = authorizationService.requireAdmin(groupId, userId);
         KaraokeGroup group = lockGroup(groupId);
 
-        QueueItem current = queueItemRepository.findCurrentPlaying(groupId)
+        QueueItem current = queueItemRepository.findCurrentPlaying(groupId, queueType)
                 .orElseThrow(() -> ApiException.badRequest("NO_PLAYING_SONG", "Nenhuma música está tocando no momento."));
 
         current.setStartedAt(Instant.now());
@@ -410,7 +460,7 @@ public class QueueService {
                 snapshotItem(current)
         );
 
-        QueueStateResponse state = buildQueueState(group);
+        QueueStateResponse state = buildQueueState(group, queueType);
         realtimeEventService.publishAfterCommit(
                 groupId,
                 RealtimeEvent.of(
@@ -433,14 +483,16 @@ public class QueueService {
         QueueItem target = queueItemRepository.findByIdAndGroupId(itemId, groupId)
                 .orElseThrow(() -> ApiException.notFound("Música não encontrada na fila."));
 
+        QueueMode queueType = target.getQueueType();
+
         if (target.getStatus() == QueueItemStatus.PLAYING) {
-            return buildQueueState(group);
+            return buildQueueState(group, queueType);
         }
         if (target.getStatus() != QueueItemStatus.WAITING) {
             throw ApiException.badRequest("CANNOT_PLAY_ITEM", "Apenas músicas pendentes podem ser iniciadas agora.");
         }
 
-        Optional<QueueItem> currentOpt = queueItemRepository.findCurrentPlaying(groupId);
+        Optional<QueueItem> currentOpt = queueItemRepository.findCurrentPlaying(groupId, queueType);
         if (currentOpt.isPresent()) {
             QueueItem current = currentOpt.get();
             Map<String, Object> beforeCurrent = snapshotItem(current);
@@ -465,7 +517,7 @@ public class QueueService {
         target.setStartedAt(Instant.now());
         queueItemRepository.save(target);
 
-        compactWaitingPositions(groupId);
+        compactWaitingPositions(groupId, queueType);
         group.incrementQueueVersion();
         groupRepository.save(group);
 
@@ -479,7 +531,7 @@ public class QueueService {
                 snapshotItem(target)
         );
 
-        QueueStateResponse state = buildQueueState(group);
+        QueueStateResponse state = buildQueueState(group, queueType);
         realtimeEventService.publishAfterCommit(
                 groupId,
                 RealtimeEvent.of(
@@ -502,8 +554,10 @@ public class QueueService {
         QueueItem item = queueItemRepository.findByIdAndGroupId(itemId, groupId)
                 .orElseThrow(() -> ApiException.notFound("Música não encontrada."));
 
+        QueueMode queueType = item.getQueueType();
+
         if (item.getStatus() != QueueItemStatus.PLAYING) {
-            return buildQueueState(group);
+            return buildQueueState(group, queueType);
         }
 
         String reason = (request != null && request.reason() != null && !request.reason().isBlank())
@@ -526,10 +580,15 @@ public class QueueService {
                 snapshotItem(item)
         );
 
+        // In Playlist ambient mode, auto-advance on video error so background music never stalls
+        if (queueType == QueueMode.PLAYLIST) {
+            promoteNextWaiting(group, queueType, member.getUser());
+        }
+
         group.incrementQueueVersion();
         groupRepository.save(group);
 
-        QueueStateResponse state = buildQueueState(group);
+        QueueStateResponse state = buildQueueState(group, queueType);
         realtimeEventService.publishAfterCommit(
                 groupId,
                 RealtimeEvent.of(
@@ -545,13 +604,16 @@ public class QueueService {
     }
 
     @Transactional
-    public QueueStateResponse clearQueue(Long groupId, Long userId) {
+    public QueueStateResponse clearQueue(Long groupId, Long userId, QueueMode mode) {
+        QueueMode queueType = safeMode(mode);
         GroupMember admin = authorizationService.requireAdmin(groupId, userId);
         KaraokeGroup group = lockGroup(groupId);
 
-        List<QueueItem> waiting = queueItemRepository.findByGroupIdAndStatusOrdered(groupId, QueueItemStatus.WAITING);
+        List<QueueItem> waiting = queueItemRepository.findByGroupIdAndQueueTypeAndStatusOrdered(
+                groupId, queueType, QueueItemStatus.WAITING
+        );
         if (waiting.isEmpty()) {
-            return buildQueueState(group);
+            return buildQueueState(group, queueType);
         }
 
         List<Map<String, Object>> before = waiting.stream().map(this::snapshotItem).toList();
@@ -564,17 +626,18 @@ public class QueueService {
         group.incrementQueueVersion();
         groupRepository.save(group);
 
+        String modeLabel = queueType == QueueMode.PLAYLIST ? "da Playlist" : "do Karaokê";
         auditLogService.record(
                 group,
                 admin.getUser(),
                 AuditAction.QUEUE_CLEARED,
-                admin.getUser().getDisplayName() + " limpou a fila pendente.",
+                admin.getUser().getDisplayName() + " limpou a fila pendente " + modeLabel + ".",
                 waiting.size() + " música(s) pendente(s) removida(s).",
                 before,
                 List.of()
         );
 
-        QueueStateResponse state = buildQueueState(group);
+        QueueStateResponse state = buildQueueState(group, queueType);
         realtimeEventService.publishAfterCommit(
                 groupId,
                 RealtimeEvent.of(
@@ -582,11 +645,62 @@ public class QueueService {
                         groupId,
                         group.getQueueVersion(),
                         admin.getUser().getDisplayName(),
-                        admin.getUser().getDisplayName() + " limpou a fila pendente.",
+                        admin.getUser().getDisplayName() + " limpou a fila pendente " + modeLabel + ".",
                         state
                 )
         );
         return state;
+    }
+
+    private void seedChurrascoIfEmptyInternal(KaraokeGroup group, User actor, boolean appendIfNotEmpty) {
+        List<QueueItem> existingWaiting = queueItemRepository.findByGroupIdAndQueueTypeAndStatusOrdered(
+                group.getId(), QueueMode.PLAYLIST, QueueItemStatus.WAITING
+        );
+        if (!appendIfNotEmpty && !existingWaiting.isEmpty()) {
+            return;
+        }
+
+        List<YouTubeVideoResult> defaults = youTubeSearchService.resolveDefaultChurrascoPlaylist();
+        int nextPos = existingWaiting.size() + 1;
+        List<QueueItem> toSave = new ArrayList<>();
+
+        for (YouTubeVideoResult track : defaults) {
+            boolean alreadyActive = queueItemRepository.existsByGroupIdAndQueueTypeAndVideoIdAndStatusIn(
+                    group.getId(),
+                    QueueMode.PLAYLIST,
+                    track.videoId(),
+                    List.of(QueueItemStatus.WAITING, QueueItemStatus.PLAYING)
+            );
+            if (alreadyActive) continue;
+
+            QueueItem item = new QueueItem();
+            item.setGroup(group);
+            item.setQueueType(QueueMode.PLAYLIST);
+            item.setVideoId(track.videoId());
+            item.setTitle(track.title());
+            item.setThumbnailUrl(track.thumbnailUrl());
+            item.setChannelTitle(track.channelTitle());
+            item.setDurationSeconds(track.durationSeconds());
+            item.setRequestedBy(actor);
+            item.setPosition(nextPos++);
+            item.setStatus(QueueItemStatus.WAITING);
+            toSave.add(item);
+        }
+
+        if (!toSave.isEmpty()) {
+            queueItemRepository.saveAll(toSave);
+            group.incrementQueueVersion();
+            groupRepository.save(group);
+            auditLogService.record(
+                    group,
+                    actor,
+                    AuditAction.SONG_ADDED,
+                    "Playlist padrão de Churrasco carregada (" + toSave.size() + " músicas).",
+                    "Pagode, Sertanejo e Samba prontos para som ambiente.",
+                    null,
+                    Map.of("addedCount", toSave.size(), "queueType", "PLAYLIST")
+            );
+        }
     }
 
     private KaraokeGroup lockGroup(Long groupId) {
@@ -594,8 +708,14 @@ public class QueueService {
                 .orElseThrow(() -> ApiException.notFound("Grupo não encontrado."));
     }
 
-    private QueueItem promoteNextWaiting(KaraokeGroup group, User actor) {
-        List<QueueItem> waiting = queueItemRepository.findByGroupIdAndStatusOrdered(group.getId(), QueueItemStatus.WAITING);
+    private QueueMode safeMode(QueueMode mode) {
+        return mode == null ? QueueMode.KARAOKE : mode;
+    }
+
+    private QueueItem promoteNextWaiting(KaraokeGroup group, QueueMode queueType, User actor) {
+        List<QueueItem> waiting = queueItemRepository.findByGroupIdAndQueueTypeAndStatusOrdered(
+                group.getId(), queueType, QueueItemStatus.WAITING
+        );
         if (waiting.isEmpty()) {
             return null;
         }
@@ -624,29 +744,32 @@ public class QueueService {
         return next;
     }
 
-    private void compactWaitingPositions(Long groupId) {
-        List<QueueItem> waiting = queueItemRepository.findByGroupIdAndStatusOrdered(groupId, QueueItemStatus.WAITING);
+    private void compactWaitingPositions(Long groupId, QueueMode queueType) {
+        List<QueueItem> waiting = queueItemRepository.findByGroupIdAndQueueTypeAndStatusOrdered(
+                groupId, queueType, QueueItemStatus.WAITING
+        );
         for (int i = 0; i < waiting.size(); i++) {
             waiting.get(i).setPosition(i + 1);
         }
         queueItemRepository.saveAll(waiting);
     }
 
-    private QueueStateResponse buildQueueState(KaraokeGroup group) {
-        QueueItemResponse current = queueItemRepository.findCurrentPlaying(group.getId())
+    private QueueStateResponse buildQueueState(KaraokeGroup group, QueueMode queueType) {
+        QueueItemResponse current = queueItemRepository.findCurrentPlaying(group.getId(), queueType)
                 .map(QueueItemResponse::from)
                 .orElse(null);
         List<QueueItemResponse> upcoming = queueItemRepository
-                .findByGroupIdAndStatusOrdered(group.getId(), QueueItemStatus.WAITING)
+                .findByGroupIdAndQueueTypeAndStatusOrdered(group.getId(), queueType, QueueItemStatus.WAITING)
                 .stream()
                 .map(QueueItemResponse::from)
                 .toList();
-        return new QueueStateResponse(group.getId(), group.getQueueVersion(), current, upcoming, upcoming.size());
+        return new QueueStateResponse(group.getId(), queueType, group.getQueueVersion(), current, upcoming, upcoming.size());
     }
 
     private Map<String, Object> snapshotItem(QueueItem item) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("id", item.getId());
+        map.put("queueType", item.getQueueType().name());
         map.put("videoId", item.getVideoId());
         map.put("title", item.getTitle());
         map.put("position", item.getPosition());
