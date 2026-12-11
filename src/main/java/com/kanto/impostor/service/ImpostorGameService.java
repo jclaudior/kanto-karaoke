@@ -36,6 +36,8 @@ import java.util.stream.Collectors;
 @Service
 public class ImpostorGameService {
 
+    private static final long EMERGENCY_MEETING_COOLDOWN_SECONDS = 180L; // 3 minutos
+
     private static final List<ImpostorGameStatus> ACTIVE_STATUSES = List.of(
             ImpostorGameStatus.LOBBY,
             ImpostorGameStatus.DISTRIBUINDO_PAPEIS,
@@ -971,13 +973,17 @@ public class ImpostorGameService {
 
         ImpostorGamePlayer caller = requireAlivePlayer(gameId, userId);
 
-        // Cooldown curto de 15s após a última reunião concluída para evitar cliques duplicados
+        // Cooldown alto (3 minutos) desde o início da partida ou última reunião concluída
         ImpostorMeeting previousMeeting = meetingRepository.findFirstByGameIdOrderByMeetingNumberDesc(gameId).orElse(null);
-        if (previousMeeting != null && previousMeeting.getCompletedAt() != null
-                && previousMeeting.getCompletedAt().plusSeconds(15).isAfter(now)) {
+        Instant availableAt = computeEmergencyMeetingAvailableAt(game, previousMeeting);
+        if (availableAt != null && availableAt.isAfter(now)) {
+            long remaining = Math.max(1L, java.time.Duration.between(now, availableAt).getSeconds());
+            long mins = remaining / 60;
+            long secs = remaining % 60;
+            String formatted = mins > 0 ? String.format("%dm %02ds", mins, secs) : secs + "s";
             throw ApiException.badRequest(
                     "MEETING_COOLDOWN",
-                    "Aguarde alguns segundos após a reunião anterior para chamar outra reunião de emergência."
+                    "Botão de emergência em recarga! Aguarde " + formatted + " para chamar outra reunião."
             );
         }
 
@@ -1429,6 +1435,10 @@ public class ImpostorGameService {
                 .map(ev -> new ImpostorPublicEventView(ev.getId(), ev.getEventType(), ev.getPublicSummary(), ev.getCreatedAt()))
                 .toList();
 
+        Instant emergencyAvailableAt = game.getStatus() == ImpostorGameStatus.EM_ANDAMENTO
+                ? computeEmergencyMeetingAvailableAt(game, currentMeeting)
+                : null;
+
         return new ImpostorPublicGameState(
                 game.getId(),
                 game.getGroup().getId(),
@@ -1445,6 +1455,7 @@ public class ImpostorGameService {
                 game.getTieBreakerRule(),
                 game.getWordRound(),
                 game.getPhaseEndsAt(),
+                emergencyAvailableAt,
                 game.getWinnerTeam(),
                 game.getWinnerReason(),
                 game.getCreatedBy().getId(),
@@ -1457,6 +1468,16 @@ public class ImpostorGameService {
                 meetingView,
                 eventViews
         );
+    }
+
+    private Instant computeEmergencyMeetingAvailableAt(ImpostorGame game, ImpostorMeeting latestMeeting) {
+        Instant base = null;
+        if (latestMeeting != null && latestMeeting.getCompletedAt() != null) {
+            base = latestMeeting.getCompletedAt();
+        } else if (game.getStartedAt() != null) {
+            base = game.getStartedAt();
+        }
+        return base != null ? base.plusSeconds(EMERGENCY_MEETING_COOLDOWN_SECONDS) : null;
     }
 
     private void publishImpostor(String type, ImpostorGame game, String message, ImpostorPublicGameState state) {

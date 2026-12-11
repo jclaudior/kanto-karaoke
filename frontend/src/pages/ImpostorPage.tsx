@@ -95,6 +95,7 @@ export function ImpostorPage() {
   // Privacy shield for secret role/word
   const [showSecret, setShowSecret] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [emergencyCooldownLeft, setEmergencyCooldownLeft] = useState(0);
 
   // Vote selection
   const [selectedVoteTarget, setSelectedVoteTarget] = useState<number | 'SKIP' | null>(null);
@@ -199,20 +200,27 @@ export function ImpostorPage() {
     },
   });
 
-  // Countdown ticker for timed phases
+  // Countdown ticker for timed phases + emergency meeting cooldown
   useEffect(() => {
     const update = () => {
+      const now = Date.now();
       if (!game?.phaseEndsAt) {
         setSecondsLeft(0);
-        return;
+      } else {
+        setSecondsLeft(Math.max(0, Math.ceil((new Date(game.phaseEndsAt).getTime() - now) / 1000)));
       }
-      const ms = new Date(game.phaseEndsAt).getTime() - Date.now();
-      setSecondsLeft(Math.max(0, Math.ceil(ms / 1000)));
+      if (!game?.emergencyMeetingAvailableAt) {
+        setEmergencyCooldownLeft(0);
+      } else {
+        setEmergencyCooldownLeft(
+          Math.max(0, Math.ceil((new Date(game.emergencyMeetingAvailableAt).getTime() - now) / 1000))
+        );
+      }
     };
     update();
     const id = window.setInterval(update, 500);
     return () => window.clearInterval(id);
-  }, [game?.phaseEndsAt]);
+  }, [game?.phaseEndsAt, game?.emergencyMeetingAvailableAt]);
 
   const handleCreateGame = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1028,12 +1036,14 @@ export function ImpostorPage() {
               </div>
               <button
                 type="button"
-                disabled={acting}
+                disabled={acting || emergencyCooldownLeft > 0}
                 onClick={handleCallEmergencyMeeting}
                 className="inline-flex items-center gap-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 px-4 py-2.5 text-xs font-extrabold text-black shadow-lg cursor-pointer shrink-0"
               >
                 <Megaphone className="h-4 w-4" />
-                Pedir Reunião de Emergência
+                {emergencyCooldownLeft > 0
+                  ? `Aguarde ${Math.floor(emergencyCooldownLeft / 60)}m ${String(emergencyCooldownLeft % 60).padStart(2, '0')}s`
+                  : 'Pedir Reunião de Emergência'}
               </button>
             </div>
           )}

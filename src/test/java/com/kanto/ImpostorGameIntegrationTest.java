@@ -1,8 +1,10 @@
 package com.kanto;
 
 import com.kanto.impostor.domain.ImpostorEnums;
+import com.kanto.impostor.domain.ImpostorGame;
 import com.kanto.impostor.domain.ImpostorGameEquipment;
 import com.kanto.impostor.repository.ImpostorGameEquipmentRepository;
+import com.kanto.impostor.repository.ImpostorGameRepository;
 import com.kanto.impostor.repository.ImpostorSecretWordRepository;
 import com.kanto.impostor.repository.ImpostorWordUsageRepository;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,9 @@ class ImpostorGameIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private ImpostorGameRepository gameRepository;
 
     @Autowired
     private ImpostorGameEquipmentRepository gameEquipmentRepository;
@@ -505,7 +510,17 @@ class ImpostorGameIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("EM_ANDAMENTO"));
 
-        // Alive player can call an Emergency Meeting during EM_ANDAMENTO
+        // Immediately after start, Emergency Meeting is in 3-minute cooldown (400 Bad Request)
+        mockMvc.perform(post("/api/groups/{id}/impostor/games/{gameId}/emergency-meeting", groupId, gameId)
+                        .session(admin.session()))
+                .andExpect(status().isBadRequest());
+
+        // Simulate 3-minute cooldown elapsed
+        ImpostorGame soloGame = gameRepository.findById(gameId).orElseThrow();
+        soloGame.setStartedAt(Instant.now().minusSeconds(200));
+        gameRepository.saveAndFlush(soloGame);
+
+        // Alive player can call an Emergency Meeting once cooldown elapsed
         mockMvc.perform(post("/api/groups/{id}/impostor/games/{gameId}/emergency-meeting", groupId, gameId)
                         .session(admin.session()))
                 .andExpect(status().isOk())

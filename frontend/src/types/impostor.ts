@@ -115,6 +115,7 @@ export interface ImpostorPublicGameState {
   tieBreakerRule: ImpostorTieRule;
   wordRound: number;
   phaseEndsAt: string | null;
+  emergencyMeetingAvailableAt: string | null;
   winnerTeam: ImpostorWinnerTeam | null;
   winnerReason: string | null;
   createdByUserId: number;

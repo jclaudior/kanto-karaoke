@@ -183,6 +183,7 @@ public final class ImpostorDtos {
             ImpostorTieRule tieBreakerRule,
             int wordRound,
             Instant phaseEndsAt,
+            Instant emergencyMeetingAvailableAt,
             ImpostorWinnerTeam winnerTeam,
             String winnerReason,
             Long createdByUserId,
