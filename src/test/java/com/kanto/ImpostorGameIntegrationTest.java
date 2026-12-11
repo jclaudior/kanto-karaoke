@@ -4,6 +4,7 @@ import com.kanto.impostor.domain.ImpostorEnums;
 import com.kanto.impostor.domain.ImpostorGameEquipment;
 import com.kanto.impostor.repository.ImpostorGameEquipmentRepository;
 import com.kanto.impostor.repository.ImpostorSecretWordRepository;
+import com.kanto.impostor.repository.ImpostorWordUsageRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -45,6 +46,9 @@ class ImpostorGameIntegrationTest {
 
     @Autowired
     private ImpostorSecretWordRepository secretWordRepository;
+
+    @Autowired
+    private ImpostorWordUsageRepository wordUsageRepository;
 
     @Test
     void fullImpostorLifecycle_Roles_Infection_SabotageRecovery_Repair_EliminationWithoutOwnerLeak_WordRenewal_Voting_AndCrewmateVictory() throws Exception {
@@ -296,7 +300,9 @@ class ImpostorGameIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.outcome").value("REPAIRED"));
 
-        // Impostor sabotages eq2, trigger activation, then repairer picks INFECTED word -> ELIMINACAO!
+        // Impostor sabotages eq2, trigger activation -> verify word-owner repetition rules:
+        // 1) repairer ALREADY used innocentNormalOwner's word in cycle 1 -> must NOT appear in repairer's options & direct API replay with new opId is 409 Conflict!
+        // 2) ANOTHER player (crewmates.get(3)) CAN still see innocentNormalOwner's word (individual restriction)!
         mockMvc.perform(post("/api/groups/{id}/impostor/games/{gameId}/equipments/{code}/sabotage", groupId, gameId, eq2Code)
                         .session(impostor.session())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -306,6 +312,39 @@ class ImpostorGameIntegrationTest {
         ImpostorGameEquipment ge2 = gameEquipmentRepository.findByGameIdAndEquipmentCodeIgnoreCase(gameId, eq2Code).orElseThrow();
         ge2.setSabotageActivatesAt(Instant.now().minusSeconds(5));
         gameEquipmentRepository.saveAndFlush(ge2);
+
+        MvcResult repairerScanEq2 = mockMvc.perform(get("/api/impostor/equipamento/{code}", eq2Code)
+                        .session(repairer.session()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode repairerEq2Options = objectMapper.readTree(repairerScanEq2.getResponse().getContentAsString()).get("repairOptions");
+        assertThat(repairerEq2Options.size()).isEqualTo(4); // 5 alive - 1 already used by repairer!
+        for (JsonNode opt : repairerEq2Options) {
+            assertThat(opt.get("wordId").asLong()).isNotEqualTo(normalWordId);
+        }
+
+        // Direct API attempt by repairer to reuse innocentNormalOwner's word in same cycle -> 409 Conflict!
+        mockMvc.perform(post("/api/groups/{id}/impostor/games/{gameId}/equipments/{code}/repair", groupId, gameId, eq2Code)
+                        .session(repairer.session())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "wordId", normalWordId,
+                                "operationId", UUID.randomUUID().toString()
+                        ))))
+                .andExpect(status().isConflict());
+
+        // Another player (crewmates.get(3)) still sees all 5 options including innocentNormalOwner!
+        MvcResult otherScanEq2 = mockMvc.perform(get("/api/impostor/equipamento/{code}", eq2Code)
+                        .session(crewmates.get(3).session()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(objectMapper.readTree(otherScanEq2.getResponse().getContentAsString()).get("repairOptions").size())
+                .isEqualTo(5);
+
+        // Persisted usage history recorded in DB
+        assertThat(wordUsageRepository.findByGameIdOrderByCreatedAtAsc(gameId)).hasSize(1);
+
+        // Repairer picks INFECTED word -> ELIMINACAO!
 
         MvcResult elimRes = mockMvc.perform(post("/api/groups/{id}/impostor/games/{gameId}/equipments/{code}/repair", groupId, gameId, eq2Code)
                         .session(repairer.session())
@@ -465,6 +504,18 @@ class ImpostorGameIntegrationTest {
                         .session(admin.session()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("EM_ANDAMENTO"));
+
+        // Alive player can call an Emergency Meeting during EM_ANDAMENTO
+        mockMvc.perform(post("/api/groups/{id}/impostor/games/{gameId}/emergency-meeting", groupId, gameId)
+                        .session(admin.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REUNIAO"))
+                .andExpect(jsonPath("$.currentMeeting.status").value("DISCUSSAO"));
+
+        // Calling emergency meeting again while already in REUNIAO is rejected
+        mockMvc.perform(post("/api/groups/{id}/impostor/games/{gameId}/emergency-meeting", groupId, gameId)
+                        .session(admin.session()))
+                .andExpect(status().isBadRequest());
     }
 
     private RegisteredUser register(String displayName, String username, String password) throws Exception {

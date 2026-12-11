@@ -301,7 +301,9 @@ export function TvImpostorStage({
             </div>
             <h2 className="font-display text-4xl sm:text-5xl font-extrabold text-white">
               {game.status === 'REUNIAO'
-                ? 'Debatam quem é o Impostor!'
+                ? game.recentEvents[0]?.eventType === 'EMERGENCY_MEETING'
+                  ? game.recentEvents[0].summary
+                  : 'Debatam quem é o Impostor!'
                 : `Votem agora pelo celular (${game.currentMeeting?.votesCastCount ?? 0}/${game.currentMeeting?.eligibleVotersCount ?? 0})`}
             </h2>
             <div className="flex flex-wrap justify-center gap-3 pt-2">

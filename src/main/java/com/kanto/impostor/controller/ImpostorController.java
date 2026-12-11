@@ -183,9 +183,11 @@ public class ImpostorController {
     public ImpostorPublicGameState startGame(
             @AuthenticationPrincipal KantoUserPrincipal principal,
             @PathVariable Long groupId,
-            @PathVariable Long gameId
+            @PathVariable Long gameId,
+            @RequestBody(required = false) StartImpostorGameRequest request
     ) {
-        return gameService.startGame(groupId, gameId, principal.getId());
+        Long forceImpostorUserId = request != null ? request.forceImpostorUserId() : null;
+        return gameService.startGame(groupId, gameId, principal.getId(), forceImpostorUserId);
     }
 
     @PostMapping("/api/groups/{groupId}/impostor/games/{gameId}/cancel")
@@ -227,6 +229,15 @@ public class ImpostorController {
             @Valid @RequestBody SubmitRepairRequest request
     ) {
         return gameService.submitRepair(groupId, gameId, code, principal.getId(), request);
+    }
+
+    @PostMapping("/api/groups/{groupId}/impostor/games/{gameId}/emergency-meeting")
+    public ImpostorPublicGameState callEmergencyMeeting(
+            @AuthenticationPrincipal KantoUserPrincipal principal,
+            @PathVariable Long groupId,
+            @PathVariable Long gameId
+    ) {
+        return gameService.callEmergencyMeeting(groupId, gameId, principal.getId());
     }
 
     @PostMapping("/api/groups/{groupId}/impostor/games/{gameId}/vote")

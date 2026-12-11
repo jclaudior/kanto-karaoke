@@ -127,9 +127,14 @@ export const impostorApi = {
         method: 'DELETE',
       }
     ),
-  startGame: (groupId: number, gameId: number) =>
+  startGame: (
+    groupId: number,
+    gameId: number,
+    options?: { forceImpostorUserId?: number | null }
+  ) =>
     impostorRequest<ImpostorPublicGameState>(`/api/groups/${groupId}/impostor/games/${gameId}/start`, {
       method: 'POST',
+      body: JSON.stringify(options ?? {}),
     }),
   cancelGame: (groupId: number, gameId: number) =>
     impostorRequest<ImpostorPublicGameState>(`/api/groups/${groupId}/impostor/games/${gameId}/cancel`, {
@@ -161,6 +166,11 @@ export const impostorApi = {
         method: 'POST',
         body: JSON.stringify({ wordId, operationId }),
       }
+    ),
+  callEmergencyMeeting: (groupId: number, gameId: number) =>
+    impostorRequest<ImpostorPublicGameState>(
+      `/api/groups/${groupId}/impostor/games/${gameId}/emergency-meeting`,
+      { method: 'POST' }
     ),
   castVote: (groupId: number, gameId: number, targetUserId: number | null) =>
     impostorRequest<ImpostorPublicGameState>(`/api/groups/${groupId}/impostor/games/${gameId}/vote`, {

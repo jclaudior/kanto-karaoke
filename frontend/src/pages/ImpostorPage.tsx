@@ -12,6 +12,7 @@ import {
   FastForward,
   Loader2,
   LogOut,
+  Megaphone,
   Play,
   Printer,
   QrCode,
@@ -98,6 +99,7 @@ export function ImpostorPage() {
   // Vote selection
   const [selectedVoteTarget, setSelectedVoteTarget] = useState<number | 'SKIP' | null>(null);
   const [testPlayerName, setTestPlayerName] = useState('');
+  const [forceImpostorUserId, setForceImpostorUserId] = useState<number | ''>('');
   const [scannerOpen, setScannerOpen] = useState(false);
 
   // Create Game Form (Admin)
@@ -166,6 +168,7 @@ export function ImpostorPage() {
       }
       if (
         event.type === 'IMPOSTOR_GAME_STARTED' ||
+        event.type === 'IMPOSTOR_EMERGENCY_MEETING' ||
         event.type === 'IMPOSTOR_SABOTAGE_ACTIVATED' ||
         event.type === 'IMPOSTOR_PLAYER_ELIMINATED' ||
         event.type === 'IMPOSTOR_ELIMINATION' ||
@@ -174,7 +177,9 @@ export function ImpostorPage() {
       ) {
         notify(
           event.message,
-          event.type === 'IMPOSTOR_SABOTAGE_ACTIVATED' || event.type === 'IMPOSTOR_GAME_STARTED'
+          event.type === 'IMPOSTOR_SABOTAGE_ACTIVATED' ||
+            event.type === 'IMPOSTOR_GAME_STARTED' ||
+            event.type === 'IMPOSTOR_EMERGENCY_MEETING'
             ? 'error'
             : 'info'
         );
@@ -298,8 +303,11 @@ export function ImpostorPage() {
     if (!game) return;
     setActing(true);
     try {
-      const next = await impostorApi.startGame(group.id, game.gameId);
+      const next = await impostorApi.startGame(group.id, game.gameId, {
+        forceImpostorUserId: forceImpostorUserId === '' ? null : forceImpostorUserId,
+      });
       setGame(next);
+      setForceImpostorUserId('');
       setShowSecret(false);
       await loadSecret(next.gameId);
       notify('Partida iniciada! Verifique seu papel secreto com privacidade.', 'success');
@@ -352,6 +360,24 @@ export function ImpostorPage() {
       notify(`Palavra de ${targetName} infectada silenciosamente!`, 'success');
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Erro ao infectar palavra.', 'error');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleCallEmergencyMeeting = async () => {
+    if (!game) return;
+    if (!window.confirm('Deseja acionar o Botão de Reunião de Emergência agora?')) return;
+    setActing(true);
+    try {
+      const next = await impostorApi.callEmergencyMeeting(group.id, game.gameId);
+      setGame(next);
+      notify('🚨 Reunião de Emergência iniciada!', 'info');
+    } catch (err) {
+      notify(
+        err instanceof ApiError ? err.message : 'Não foi possível pedir reunião de emergência.',
+        'error'
+      );
     } finally {
       setActing(false);
     }
@@ -799,6 +825,29 @@ export function ImpostorPage() {
                       + Pessoa teste
                     </button>
                   </div>
+                  <div>
+                    <label
+                      htmlFor="forceImpostorSelect"
+                      className="block text-[11px] font-semibold text-zinc-400 mb-1"
+                    >
+                      Escolher Impostor (opcional — para testes)
+                    </label>
+                    <select
+                      id="forceImpostorSelect"
+                      value={forceImpostorUserId}
+                      onChange={(e) =>
+                        setForceImpostorUserId(e.target.value ? Number(e.target.value) : '')
+                      }
+                      className="w-full rounded-xl border border-white/[0.1] bg-[#14141F] px-3 py-1.5 text-xs text-white"
+                    >
+                      <option value="">Aleatório (Padrão)</option>
+                      {game.players.map((p) => (
+                        <option key={p.userId} value={p.userId}>
+                          {p.displayName} {p.userId === user?.id ? '(Você)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               )}
             </div>
@@ -966,6 +1015,27 @@ export function ImpostorPage() {
                   </div>
                 )}
             </section>
+          )}
+
+          {/* BOTÃO DE REUNIÃO DE EMERGÊNCIA (para jogadores vivos em EM_ANDAMENTO) */}
+          {game.status === 'EM_ANDAMENTO' && mySecret?.participating && mySecret.alive && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-gradient-to-r from-amber-950/45 to-[#161322] px-4 py-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Megaphone className="h-5 w-5 text-amber-400 shrink-0" />
+                <p className="text-xs sm:text-sm text-amber-100 font-medium">
+                  Suspeita de alguém? Acione o botão para reunir a tripulação e votar!
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={acting}
+                onClick={handleCallEmergencyMeeting}
+                className="inline-flex items-center gap-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 px-4 py-2.5 text-xs font-extrabold text-black shadow-lg cursor-pointer shrink-0"
+              >
+                <Megaphone className="h-4 w-4" />
+                Pedir Reunião de Emergência
+              </button>
+            </div>
           )}
 
           {/* ALERTA DESTACADO DE EQUIPAMENTOS PREJUDICADOS / SABOTADOS */}

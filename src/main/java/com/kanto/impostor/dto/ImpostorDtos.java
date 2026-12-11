@@ -109,6 +109,10 @@ public final class ImpostorDtos {
             @Size(max = 80) String displayName
     ) {}
 
+    public record StartImpostorGameRequest(
+            Long forceImpostorUserId
+    ) {}
+
     // ===== Public Views (ZERO secret words or unrevealed roles!) =====
 
     public record ImpostorPublicPlayerView(

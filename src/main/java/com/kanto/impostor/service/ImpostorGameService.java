@@ -56,6 +56,7 @@ public class ImpostorGameService {
     private final ImpostorGameRepository gameRepository;
     private final ImpostorGamePlayerRepository playerRepository;
     private final ImpostorSecretWordRepository wordRepository;
+    private final ImpostorWordUsageRepository wordUsageRepository;
     private final ImpostorEquipmentRepository equipmentRepository;
     private final ImpostorGameEquipmentRepository gameEquipmentRepository;
     private final ImpostorRepairAttemptRepository repairAttemptRepository;
@@ -76,6 +77,7 @@ public class ImpostorGameService {
             ImpostorGameRepository gameRepository,
             ImpostorGamePlayerRepository playerRepository,
             ImpostorSecretWordRepository wordRepository,
+            ImpostorWordUsageRepository wordUsageRepository,
             ImpostorEquipmentRepository equipmentRepository,
             ImpostorGameEquipmentRepository gameEquipmentRepository,
             ImpostorRepairAttemptRepository repairAttemptRepository,
@@ -95,6 +97,7 @@ public class ImpostorGameService {
         this.gameRepository = gameRepository;
         this.playerRepository = playerRepository;
         this.wordRepository = wordRepository;
+        this.wordUsageRepository = wordUsageRepository;
         this.equipmentRepository = equipmentRepository;
         this.gameEquipmentRepository = gameEquipmentRepository;
         this.repairAttemptRepository = repairAttemptRepository;
@@ -469,6 +472,11 @@ public class ImpostorGameService {
 
     @Transactional
     public ImpostorPublicGameState startGame(Long groupId, Long gameId, Long userId) {
+        return startGame(groupId, gameId, userId, null);
+    }
+
+    @Transactional
+    public ImpostorPublicGameState startGame(Long groupId, Long gameId, Long userId, Long forceImpostorUserId) {
         GroupMember admin = authorizationService.requireAdmin(groupId, userId);
         ImpostorGame game = lockGame(groupId, gameId);
 
@@ -491,6 +499,15 @@ public class ImpostorGameService {
 
         List<ImpostorGamePlayer> shuffled = new ArrayList<>(players);
         Collections.shuffle(shuffled);
+        if (forceImpostorUserId != null) {
+            shuffled.stream()
+                    .filter(p -> p.getUser().getId().equals(forceImpostorUserId))
+                    .findFirst()
+                    .ifPresent(forced -> {
+                        shuffled.remove(forced);
+                        shuffled.add(0, forced);
+                    });
+        }
         for (int i = 0; i < shuffled.size(); i++) {
             ImpostorGamePlayer p = shuffled.get(i);
             p.setRole(i < game.getImpostorCount() ? ImpostorRole.IMPOSTOR : ImpostorRole.TRIPULANTE);
@@ -749,12 +766,32 @@ public class ImpostorGameService {
         } else if (!inPlay) {
             message = "A partida está em fase de " + game.getStatus().name() + ". Interações pausadas.";
         } else if (canRepair) {
-            List<ImpostorSecretWord> activeWords = new ArrayList<>(wordRepository.findByGameIdAndActiveTrue(game.getId()));
-            Collections.shuffle(activeWords);
-            options = activeWords.stream()
+            // Regras de repetição por participante:
+            // - Filtra donos já utilizados por ESTE jogador no ciclo atual (word_round)
+            // - Filtra jogadores eliminados
+            // - Nunca repete participantes artificialmente para preencher a lista
+            Set<Long> usedOwnerIds = wordUsageRepository.findUsedWordOwnerIds(game.getId(), userId, game.getWordRound());
+            Set<Long> aliveOwnerIds = playerRepository.findByGameIdOrderByJoinedAtAsc(game.getId()).stream()
+                    .filter(ImpostorGamePlayer::isAlive)
+                    .map(p -> p.getUser().getId())
+                    .collect(Collectors.toSet());
+
+            List<ImpostorSecretWord> eligibleWords = wordRepository.findByGameIdAndActiveTrue(game.getId()).stream()
+                    .filter(w -> aliveOwnerIds.contains(w.getOwner().getId()))
+                    .filter(w -> !usedOwnerIds.contains(w.getOwner().getId()))
+                    .collect(Collectors.toCollection(ArrayList::new));
+            Collections.shuffle(eligibleWords);
+
+            options = eligibleWords.stream()
                     .map(w -> new ImpostorRepairOptionView(w.getId(), w.getOwner().getDisplayName(), w.getWordText()))
                     .toList();
-            message = "Equipamento SABOTADO! Escolha uma palavra segura para tentar restaurá-lo.";
+
+            if (options.isEmpty()) {
+                canRepair = false;
+                message = "Você já utilizou a palavra de todos os participantes elegíveis neste ciclo. Aguarde a renovação de palavras ou peça ajuda a outro tripulante.";
+            } else {
+                message = "Equipamento SABOTADO! Escolha uma palavra segura para tentar restaurá-lo.";
+            }
         } else if (canSabotage) {
             message = "Equipamento operacional. Como Impostor, você pode programar uma sabotagem secreta.";
         } else {
@@ -801,6 +838,32 @@ public class ImpostorGameService {
 
         ImpostorSecretWord chosenWord = wordRepository.findByIdAndGameIdAndActiveTrue(request.wordId(), gameId)
                 .orElseThrow(() -> ApiException.badRequest("INVALID_WORD_OPTION", "A palavra escolhida não pertence à rodada atual."));
+
+        // Validação rigorosa no backend: proprietário precisa estar vivo e ainda não utilizado por este jogador neste ciclo
+        ImpostorGamePlayer wordOwnerPlayer = playerRepository.findByGameIdAndUserId(gameId, chosenWord.getOwner().getId())
+                .orElseThrow(() -> ApiException.badRequest("INVALID_WORD_OWNER", "Proprietário da palavra não encontrado na partida."));
+        if (!wordOwnerPlayer.isAlive()) {
+            throw ApiException.badRequest("WORD_OWNER_ELIMINATED", "Não é permitido utilizar a palavra de um participante já eliminado.");
+        }
+        if (wordUsageRepository.existsByGameIdAndUserIdAndWordOwnerIdAndWordRound(
+                gameId, userId, chosenWord.getOwner().getId(), game.getWordRound())) {
+            throw ApiException.conflict(
+                    "WORD_OWNER_ALREADY_USED_IN_CYCLE",
+                    "Você já utilizou a palavra de " + chosenWord.getOwner().getDisplayName() + " neste ciclo. Escolha outro participante.",
+                    null
+            );
+        }
+
+        // Registra a utilização persistente no banco (histórico preservado mesmo após renovação do ciclo)
+        ImpostorWordUsage usage = new ImpostorWordUsage();
+        usage.setGame(game);
+        usage.setUser(actor.getUser());
+        usage.setWordOwner(chosenWord.getOwner());
+        usage.setWord(chosenWord);
+        usage.setWordText(chosenWord.getWordText());
+        usage.setEquipment(ge.getEquipment());
+        usage.setWordRound(game.getWordRound());
+        wordUsageRepository.save(usage);
 
         ImpostorRepairAttempt attempt = new ImpostorRepairAttempt();
         attempt.setGame(game);
@@ -891,6 +954,64 @@ public class ImpostorGameService {
     }
 
     // ===== Meetings, Secret Voting & Admin Phase Advance =====
+
+    @Transactional
+    public ImpostorPublicGameState callEmergencyMeeting(Long groupId, Long gameId, Long userId) {
+        authorizationService.requireMembership(groupId, userId);
+        ImpostorGame game = lockGame(groupId, gameId);
+        Instant now = Instant.now();
+        applyDueTransitionsInternal(game, now);
+
+        if (game.getStatus() != ImpostorGameStatus.EM_ANDAMENTO) {
+            throw ApiException.badRequest(
+                    "INVALID_PHASE",
+                    "A reunião de emergência só pode ser solicitada durante a partida em andamento."
+            );
+        }
+
+        ImpostorGamePlayer caller = requireAlivePlayer(gameId, userId);
+
+        // Cooldown curto de 15s após a última reunião concluída para evitar cliques duplicados
+        ImpostorMeeting previousMeeting = meetingRepository.findFirstByGameIdOrderByMeetingNumberDesc(gameId).orElse(null);
+        if (previousMeeting != null && previousMeeting.getCompletedAt() != null
+                && previousMeeting.getCompletedAt().plusSeconds(15).isAfter(now)) {
+            throw ApiException.badRequest(
+                    "MEETING_COOLDOWN",
+                    "Aguarde alguns segundos após a reunião anterior para chamar outra reunião de emergência."
+            );
+        }
+
+        // Limpa presença nos equipamentos para todos irem à reunião
+        for (ImpostorGameEquipment ge : gameEquipmentRepository.findByGameIdOrderByIdAsc(gameId)) {
+            if (ge.getRepairingBy() != null) {
+                ge.setRepairingBy(null);
+                ge.setRepairStartedAt(null);
+                gameEquipmentRepository.save(ge);
+            }
+        }
+
+        int nextNumber = (previousMeeting != null ? previousMeeting.getMeetingNumber() : 0) + 1;
+        Instant discussionEnds = now.plusSeconds(game.getDiscussionSeconds());
+
+        ImpostorMeeting meeting = new ImpostorMeeting();
+        meeting.setGame(game);
+        meeting.setMeetingNumber(nextNumber);
+        meeting.setTriggeredByElimination(null);
+        meeting.setStatus(ImpostorMeetingStatus.DISCUSSAO);
+        meeting.setDiscussionEndsAt(discussionEnds);
+        meetingRepository.saveAndFlush(meeting);
+
+        game.setStatus(ImpostorGameStatus.REUNIAO);
+        game.setPhaseEndsAt(discussionEnds);
+        gameRepository.save(game);
+
+        String summary = "🚨 REUNIÃO DE EMERGÊNCIA solicitada por " + caller.getUser().getDisplayName() + "!";
+        recordEvent(game, "EMERGENCY_MEETING", caller.getUser(), null, summary, null, true);
+
+        ImpostorPublicGameState state = buildPublicState(game);
+        publishImpostor("IMPOSTOR_EMERGENCY_MEETING", game, summary, state);
+        return state;
+    }
 
     @Transactional
     public ImpostorPublicGameState castVote(Long groupId, Long gameId, Long userId, CastVoteRequest request) {
