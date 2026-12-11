@@ -47,6 +47,8 @@ export function QrScannerModal({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const detectedRef = useRef(false);
+  const onDetectedRef = useRef(onEquipmentCodeDetected);
+  onDetectedRef.current = onEquipmentCodeDetected;
 
   useEffect(() => {
     if (!open) {
@@ -73,10 +75,20 @@ export function QrScannerModal({
         return;
       }
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
-          audio: false,
-        });
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false,
+          });
+        } catch (firstErr) {
+          const name = firstErr instanceof DOMException ? firstErr.name : '';
+          if (name === 'NotAllowedError' || name === 'SecurityError') {
+            throw firstErr;
+          }
+          // Fallback genérico para dispositivos Android que rejeitam constraints de facingMode
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -105,7 +117,7 @@ export function QrScannerModal({
                 const code = extractEquipmentCode(qr.data);
                 if (code) {
                   detectedRef.current = true;
-                  onEquipmentCodeDetected(code);
+                  onDetectedRef.current(code);
                   return;
                 }
               }
@@ -114,11 +126,18 @@ export function QrScannerModal({
           scanTimer = window.setTimeout(tick, 180);
         };
         scanTimer = window.setTimeout(tick, 250);
-      } catch {
+      } catch (err) {
         if (!cancelled) {
-          setCameraError(
-            'Não foi possível abrir a câmera. Verifique a permissão ou digite o código da etiqueta abaixo.'
-          );
+          const name = err instanceof DOMException ? err.name : '';
+          if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+            setCameraError(
+              'Permissão de câmera bloqueada no navegador. Libere o acesso à câmera no cadeado da barra de endereço ou digite o código abaixo.'
+            );
+          } else {
+            setCameraError(
+              'Não foi possível abrir a câmera agora. Você pode digitar o código da etiqueta abaixo.'
+            );
+          }
         }
       }
     }
@@ -132,7 +151,7 @@ export function QrScannerModal({
         stream.getTracks().forEach((t) => t.stop());
       }
     };
-  }, [open, mode, onEquipmentCodeDetected]);
+  }, [open, mode]);
 
   if (!open) return null;
 
