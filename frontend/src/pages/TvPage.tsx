@@ -18,13 +18,17 @@ import { api, ApiError } from '../api/client';
 import { BrandLogo } from '../components/BrandLogo';
 import { EqualizerBars } from '../components/EqualizerBars';
 import { TvGarticStage } from '../components/TvGarticStage';
+import { TvPasswordStage } from '../components/TvPasswordStage';
 import { useGarticRealtime } from '../hooks/useGarticRealtime';
 import { useGroupRealtime } from '../hooks/useGroupRealtime';
+import { usePasswordRealtime } from '../hooks/usePasswordRealtime';
 import type {
   GarticRealtimeEvent,
   GarticState,
   GroupDetail,
   GroupMember,
+  PasswordPublicState,
+  PasswordRealtimeEvent,
   QueueMode,
   QueueState,
   RealtimeEvent,
@@ -91,6 +95,8 @@ export function TvPage() {
   const [playlistQueue, setPlaylistQueue] = useState<QueueState | null>(null);
   const [members, setMembers] = useState<GroupMember[]>([]);
   const [garticState, setGarticState] = useState<GarticState | null>(null);
+  const [passwordState, setPasswordState] = useState<PasswordPublicState | null>(null);
+  const [passwordOverlayDismissedMatchId, setPasswordOverlayDismissedMatchId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -176,6 +182,42 @@ export function TvPage() {
     onEvent: handleGarticEvent,
     onReconnected: () => {
       loadGarticState().catch(() => {});
+    },
+  });
+
+  const loadPasswordState = useCallback(async () => {
+    if (!groupId || Number.isNaN(groupId)) return;
+    try {
+      const ps = await api.password.getCurrent(groupId);
+      // Only auto-show IN_PROGRESS matches on initial TV load (avoid showing old finished matches)
+      if (ps && ps.status === 'IN_PROGRESS') {
+        setPasswordState(ps);
+      } else {
+        setPasswordState(null);
+      }
+    } catch {
+      // ignore — never affect TV music playback
+    }
+  }, [groupId]);
+
+  useEffect(() => {
+    loadPasswordState();
+  }, [loadPasswordState]);
+
+  const handlePasswordEvent = useCallback((event: PasswordRealtimeEvent) => {
+    if (event.state) {
+      setPasswordState(event.state);
+      if (event.type === 'PASSWORD_GAME_STARTED') {
+        setPasswordOverlayDismissedMatchId(null);
+      }
+    }
+  }, []);
+
+  usePasswordRealtime({
+    groupId: group ? group.id : null,
+    onEvent: handlePasswordEvent,
+    onReconnected: () => {
+      loadPasswordState().catch(() => {});
     },
   });
 
@@ -1053,6 +1095,19 @@ export function TvPage() {
           shareUrl={shareUrl}
         />
       )}
+
+      {/* Native KANTO Password TV Overlay (public state only, zero secret words leaked, music keeps playing!) */}
+      {(!garticState || garticState.status === 'IDLE') &&
+        passwordState &&
+        passwordOverlayDismissedMatchId !== passwordState.matchId && (
+          <TvPasswordStage
+            group={group}
+            password={passwordState}
+            currentSong={currentSong}
+            shareUrl={shareUrl}
+            onDismiss={() => setPasswordOverlayDismissedMatchId(passwordState.matchId)}
+          />
+        )}
     </div>
   );
 }
