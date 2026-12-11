@@ -52,9 +52,9 @@ kanto:
     search-cache-ttl-seconds: 300
     max-results: 12
   rate-limit:
-    auth-per-minute: 30
-    search-per-minute: 20
-    mutation-per-minute: 60
+    auth-per-minute: ${RATE_LIMIT_AUTH_PER_MIN:60}
+    search-per-minute: ${RATE_LIMIT_SEARCH_PER_MIN:30}
+    mutation-per-minute: ${RATE_LIMIT_MUTATION_PER_MIN:240}
 
 logging:
   level:

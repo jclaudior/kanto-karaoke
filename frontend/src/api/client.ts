@@ -1,6 +1,7 @@
 import type {
   AuditAction,
   AuditLogEntry,
+  CreatePasswordMatchPayload,
   DrawingStroke,
   GameProvider,
   GameRoom,
@@ -10,6 +11,8 @@ import type {
   GroupRole,
   GroupSettings,
   GroupSummary,
+  PasswordPublicState,
+  PasswordSecretCard,
   QueueMode,
   QueueState,
   SubmitGuessResponse,
@@ -260,6 +263,59 @@ export const api = {
       request<GarticState>(`/api/groups/${groupId}/gartic/skip`, { method: 'POST' }),
     end: (groupId: number) =>
       request<GarticState>(`/api/groups/${groupId}/gartic/end`, { method: 'POST' }),
+  },
+
+  password: {
+    getCurrent: (groupId: number) =>
+      request<PasswordPublicState | undefined>(`/api/groups/${groupId}/password/current`).then(
+        (res) => res ?? null
+      ),
+    getMatch: (groupId: number, matchId: number) =>
+      request<PasswordPublicState>(`/api/groups/${groupId}/password/matches/${matchId}`),
+    createMatch: (groupId: number, payload: CreatePasswordMatchPayload) =>
+      request<PasswordPublicState>(`/api/groups/${groupId}/password/matches`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    confirmReady: (groupId: number, matchId: number, turnId: number) =>
+      request<PasswordSecretCard>(
+        `/api/groups/${groupId}/password/matches/${matchId}/turns/${turnId}/ready`,
+        { method: 'POST' }
+      ),
+    getSecretCard: (groupId: number, matchId: number, turnId: number) =>
+      request<PasswordSecretCard>(
+        `/api/groups/${groupId}/password/matches/${matchId}/turns/${turnId}/secret-card`
+      ),
+    markWordCorrect: (groupId: number, matchId: number, turnId: number, wordId: number) =>
+      request<PasswordPublicState>(
+        `/api/groups/${groupId}/password/matches/${matchId}/turns/${turnId}/words/${wordId}/correct`,
+        { method: 'POST' }
+      ),
+    skipWord: (groupId: number, matchId: number, turnId: number, wordId: number) =>
+      request<PasswordPublicState>(
+        `/api/groups/${groupId}/password/matches/${matchId}/turns/${turnId}/words/${wordId}/skip`,
+        { method: 'POST' }
+      ),
+    completeTurn: (groupId: number, matchId: number, turnId: number) =>
+      request<PasswordPublicState>(
+        `/api/groups/${groupId}/password/matches/${matchId}/turns/${turnId}/complete`,
+        { method: 'POST' }
+      ),
+    startNextTurn: (groupId: number, matchId: number) =>
+      request<PasswordPublicState>(
+        `/api/groups/${groupId}/password/matches/${matchId}/next-turn`,
+        { method: 'POST' }
+      ),
+    reverseScoreEvent: (groupId: number, matchId: number, eventId: number) =>
+      request<PasswordPublicState>(
+        `/api/groups/${groupId}/password/matches/${matchId}/score-events/${eventId}/reverse`,
+        { method: 'POST' }
+      ),
+    finishMatch: (groupId: number, matchId: number) =>
+      request<PasswordPublicState>(
+        `/api/groups/${groupId}/password/matches/${matchId}/finish`,
+        { method: 'POST' }
+      ),
   },
 
   audit: {

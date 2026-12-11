@@ -21,6 +21,13 @@ const ACTION_OPTIONS: AuditAction[] = [
   'GAME_ROOM_UPDATED',
   'GAME_ROOM_CLOSED',
   'GAME_ROOM_REMOVED',
+  'PASSWORD_GAME_STARTED',
+  'PASSWORD_CARD_DEALT',
+  'PASSWORD_WORD_CORRECT',
+  'PASSWORD_POINT_REVERSED',
+  'PASSWORD_WORD_SKIPPED',
+  'PASSWORD_CARD_COMPLETED',
+  'PASSWORD_GAME_FINISHED',
 ];
 
 export function HistoryPage() {
@@ -71,7 +78,15 @@ export function HistoryPage() {
         return 'bg-violet-500/15 text-violet-300 border-violet-500/25';
       case 'PLAYBACK_STARTED':
       case 'PLAYBACK_FINISHED':
+      case 'PASSWORD_WORD_CORRECT':
+      case 'PASSWORD_CARD_COMPLETED':
         return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25';
+      case 'PASSWORD_POINT_REVERSED':
+        return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+      case 'PASSWORD_GAME_STARTED':
+      case 'PASSWORD_CARD_DEALT':
+      case 'PASSWORD_GAME_FINISHED':
+        return 'bg-violet-500/15 text-violet-300 border-violet-500/25';
       case 'GAME_ROOM_CONFIGURED':
       case 'GAME_ROOM_UPDATED':
         return 'bg-amber-500/15 text-amber-300 border-amber-500/25';

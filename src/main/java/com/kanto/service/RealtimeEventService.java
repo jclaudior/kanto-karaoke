@@ -35,6 +35,14 @@ public class RealtimeEventService {
         messagingTemplate.convertAndSend("/topic/groups/" + groupId + "/gartic", event);
     }
 
+    /**
+     * Canal WebSocket dedicado e independente para o jogo Password
+     * (/topic/groups/{groupId}/password), totalmente isolado da fila musical e do Gartic.
+     */
+    public void publishPasswordEventAfterCommit(Long groupId, Object event) {
+        publishDestinationAfterCommit("/topic/groups/" + groupId + "/password", event);
+    }
+
     private void publishDestinationAfterCommit(String destination, Object payload) {
         Runnable send = () -> messagingTemplate.convertAndSend(destination, payload);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {

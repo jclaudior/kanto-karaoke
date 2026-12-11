@@ -5,6 +5,7 @@ import {
   Clock,
   Crown,
   Gamepad2,
+  KeyRound,
   Loader2,
   LogOut,
   MessageSquare,
@@ -289,8 +290,9 @@ export function GamesPage() {
           <p className="text-sm">Conectando à Sala de Games...</p>
         </div>
       ) : gartic.status === 'IDLE' ? (
-        /* ================= IDLE: Card do KANTO Gartic ================= */
-        <section className="rounded-3xl border border-white/[0.09] bg-[#14141F] overflow-hidden shadow-2xl shadow-black/40">
+        <div className="space-y-5">
+          {/* ================= IDLE: Card do KANTO Gartic ================= */}
+          <section className="rounded-3xl border border-white/[0.09] bg-[#14141F] overflow-hidden shadow-2xl shadow-black/40">
           <div className="relative bg-gradient-to-r from-[#0C4A6E] via-[#1D4ED8] to-[#0284C7] px-6 py-7 overflow-hidden">
             <div className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-amber-400/20 blur-2xl" />
             <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -347,6 +349,61 @@ export function GamesPage() {
             </div>
           </div>
         </section>
+
+        {/* ================= PASSWORD CARD ================= */}
+        <section className="rounded-3xl border border-violet-500/25 bg-[#14141F] overflow-hidden shadow-2xl shadow-black/40">
+          <div className="relative bg-gradient-to-r from-[#4C1D95] via-[#6D28D9] to-[#9333EA] px-6 py-7 overflow-hidden">
+            <div className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-fuchsia-400/25 blur-2xl" />
+            <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="h-16 w-16 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center shadow-lg shrink-0">
+                  <KeyRound className="h-8 w-8 text-amber-300" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-display text-2xl font-extrabold text-white">Password</h3>
+                    <span className="rounded-full bg-emerald-400/25 border border-emerald-300/40 px-2.5 py-0.5 text-[11px] font-bold text-emerald-100">
+                      Disponível
+                    </span>
+                  </div>
+                  <p className="text-sm text-violet-100/90 mt-1">
+                    Duas duplas, cartas de 4 palavras e dicas verbais com placar ao vivo.
+                  </p>
+                </div>
+              </div>
+
+              <Link
+                to={`/groups/${group.id}/games/password`}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white hover:bg-violet-50 px-6 py-3.5 text-sm font-extrabold text-[#4C1D95] shadow-xl transition-colors shrink-0"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                Jogar Password
+              </Link>
+            </div>
+          </div>
+
+          <div className="p-6 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-zinc-300">
+            <div className="rounded-2xl border border-white/[0.07] bg-[#10101A] p-4 space-y-1">
+              <p className="font-bold text-white">1. Forme duas duplas</p>
+              <p className="text-zinc-400">
+                Escolha 4 participantes do grupo e defina quantas cartas cada dupla vai jogar.
+              </p>
+            </div>
+            <div className="rounded-2xl border border-white/[0.07] bg-[#10101A] p-4 space-y-1">
+              <p className="font-bold text-white">2. Cartas secretas (4 palavras)</p>
+              <p className="text-zinc-400">
+                Apenas quem dá as dicas vê as palavras no celular e marca cada acerto (+1 ponto).
+              </p>
+            </div>
+            <div className="rounded-2xl border border-white/[0.07] bg-[#10101A] p-4 space-y-1">
+              <p className="font-bold text-white">3. Placar transparente</p>
+              <p className="text-zinc-400">
+                Qualquer participante do grupo pode reverter uma marcação incorreta em tempo real.
+              </p>
+            </div>
+          </div>
+        </section>
+        </div>
       ) : gartic.status === 'LOBBY' ? (
         /* ================= LOBBY ================= */
         <section className="rounded-3xl border border-sky-500/30 bg-[#141624] p-5 sm:p-7 space-y-6">

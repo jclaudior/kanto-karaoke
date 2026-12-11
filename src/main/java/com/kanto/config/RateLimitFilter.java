@@ -26,9 +26,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final Map<String, WindowCounter> counters = new ConcurrentHashMap<>();
 
     public RateLimitFilter(
-            @Value("${kanto.rate-limit.auth-per-minute:30}") int authPerMinute,
-            @Value("${kanto.rate-limit.search-per-minute:20}") int searchPerMinute,
-            @Value("${kanto.rate-limit.mutation-per-minute:60}") int mutationPerMinute
+            @Value("${kanto.rate-limit.auth-per-minute:60}") int authPerMinute,
+            @Value("${kanto.rate-limit.search-per-minute:30}") int searchPerMinute,
+            @Value("${kanto.rate-limit.mutation-per-minute:240}") int mutationPerMinute
     ) {
         this.authPerMinute = authPerMinute;
         this.searchPerMinute = searchPerMinute;
@@ -64,6 +64,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (path.contains("/youtube/search")) {
             return searchPerMinute;
         }
+        if (path.contains("/gartic/strokes")) {
+            return 600;
+        }
         if (path.startsWith("/api/groups/") && !"GET".equalsIgnoreCase(method)) {
             return mutationPerMinute;
         }
@@ -73,6 +76,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private String resolveBucket(String path) {
         if (path.startsWith("/api/auth/")) return "auth";
         if (path.contains("/youtube/search")) return "search";
+        if (path.contains("/gartic/strokes")) return "gartic-strokes";
         return "mutation";
     }
 

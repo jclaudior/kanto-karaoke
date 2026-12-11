@@ -20,7 +20,14 @@ export type AuditAction =
   | 'GAME_ROOM_CONFIGURED'
   | 'GAME_ROOM_UPDATED'
   | 'GAME_ROOM_CLOSED'
-  | 'GAME_ROOM_REMOVED';
+  | 'GAME_ROOM_REMOVED'
+  | 'PASSWORD_GAME_STARTED'
+  | 'PASSWORD_CARD_DEALT'
+  | 'PASSWORD_WORD_CORRECT'
+  | 'PASSWORD_POINT_REVERSED'
+  | 'PASSWORD_WORD_SKIPPED'
+  | 'PASSWORD_CARD_COMPLETED'
+  | 'PASSWORD_GAME_FINISHED';
 
 export type GameProvider = 'GARTIC';
 
@@ -126,6 +133,152 @@ export interface GarticRealtimeEvent {
   state: GarticState | null;
   stroke: DrawingStroke | null;
   guess: GarticGuessEntry | null;
+}
+
+export type PasswordMatchStatus = 'IN_PROGRESS' | 'FINISHED';
+export type PasswordTurnStatus = 'AWAITING_READY' | 'ACTIVE' | 'COMPLETED';
+export type PasswordWordStatus = 'PENDING' | 'CORRECT' | 'SKIPPED' | 'REVERSED';
+export type PasswordScoreEventType = 'POINT_AWARDED' | 'POINT_REVERSED';
+
+export interface CreatePasswordMatchPayload {
+  team1Name: string;
+  team1PlayerIds: [number, number];
+  team2Name: string;
+  team2PlayerIds: [number, number];
+  cardsPerTeam: number;
+  startingTeamNumber: 1 | 2;
+}
+
+export interface PasswordPlayerView {
+  userId: number;
+  displayName: string;
+  playerOrder: number;
+}
+
+export interface PasswordTeamView {
+  teamId: number;
+  teamNumber: number;
+  name: string;
+  score: number;
+  cardsCompleted: number;
+  players: PasswordPlayerView[];
+}
+
+export interface PasswordPublicWordView {
+  wordId: number;
+  wordOrder: number;
+  wordText: string | null;
+  status: PasswordWordStatus;
+  activeScoreEventId: number | null;
+}
+
+export interface PasswordTurnPublicView {
+  turnId: number;
+  turnNumber: number;
+  teamId: number;
+  teamNumber: number;
+  teamName: string;
+  clueGiverUserId: number;
+  clueGiverDisplayName: string;
+  guesserUserId: number;
+  guesserDisplayName: string;
+  clueGiverReady: boolean;
+  status: PasswordTurnStatus;
+  correctCount: number;
+  skippedCount: number;
+  pendingCount: number;
+  startedAt: string | null;
+  completedAt: string | null;
+  words: PasswordPublicWordView[];
+}
+
+export interface PasswordSecretWordView {
+  wordId: number;
+  wordOrder: number;
+  wordText: string;
+  status: PasswordWordStatus;
+  activeScoreEventId: number | null;
+}
+
+export interface PasswordSecretCard {
+  matchId: number;
+  turnId: number;
+  turnNumber: number;
+  teamId: number;
+  teamNumber: number;
+  teamName: string;
+  clueGiverUserId: number;
+  clueGiverDisplayName: string;
+  guesserUserId: number;
+  guesserDisplayName: string;
+  status: PasswordTurnStatus;
+  words: PasswordSecretWordView[];
+}
+
+export interface PasswordScoreEventView {
+  eventId: number;
+  turnId: number;
+  turnNumber: number;
+  wordId: number;
+  wordText: string;
+  teamId: number;
+  teamNumber: number;
+  teamName: string;
+  eventType: PasswordScoreEventType;
+  pointsDelta: number;
+  actorUserId: number;
+  actorDisplayName: string;
+  reversesEventId: number | null;
+  reversed: boolean;
+  reversedByUserId: number | null;
+  reversedByDisplayName: string | null;
+  reversedAt: string | null;
+  canReverse: boolean;
+  createdAt: string;
+}
+
+export interface PasswordMatchStats {
+  totalTurnsCompleted: number;
+  totalWordsCorrect: number;
+  totalWordsSkipped: number;
+  totalReversals: number;
+}
+
+export interface PasswordPublicState {
+  matchId: number;
+  groupId: number;
+  status: PasswordMatchStatus;
+  cardsPerTeam: number;
+  startingTeamNumber: number;
+  activeTeamNumber: number;
+  currentTurnNumber: number;
+  winnerTeamId: number | null;
+  winnerTeamName: string | null;
+  tie: boolean;
+  createdAt: string;
+  finishedAt: string | null;
+  teams: PasswordTeamView[];
+  currentTurn: PasswordTurnPublicView | null;
+  scoreEvents: PasswordScoreEventView[];
+  stats: PasswordMatchStats;
+}
+
+export interface PasswordRealtimeEvent {
+  type:
+    | 'PASSWORD_GAME_STARTED'
+    | 'PASSWORD_TURN_STARTED'
+    | 'PASSWORD_CARD_COMPLETED'
+    | 'PASSWORD_WORD_CORRECT'
+    | 'PASSWORD_WORD_REVERTED'
+    | 'PASSWORD_WORD_SKIPPED'
+    | 'PASSWORD_SCORE_UPDATED'
+    | 'PASSWORD_GAME_FINISHED';
+  groupId: number;
+  matchId: number;
+  actorDisplayName: string;
+  message: string;
+  timestamp: string;
+  state: PasswordPublicState;
 }
 
 export interface User {

@@ -11,6 +11,7 @@ import { GroupDashboardPage } from './pages/GroupDashboardPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
 import { ParticipantsPage } from './pages/ParticipantsPage';
+import { PasswordPage } from './pages/PasswordPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { QueuePage } from './pages/QueuePage';
 import { SearchPage } from './pages/SearchPage';
@@ -124,6 +125,7 @@ export function AppRoutes() {
         <Route path="search" element={<SearchPage />} />
         <Route path="queue" element={<QueuePage />} />
         <Route path="games" element={<GamesPage />} />
+        <Route path="games/password" element={<PasswordPage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="participants" element={<ParticipantsPage />} />
         <Route path="admin" element={<AdminPage />} />

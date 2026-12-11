@@ -9,6 +9,7 @@ import { GroupLayout } from '../components/GroupLayout';
 import { SearchPage } from '../pages/SearchPage';
 import { QueuePage } from '../pages/QueuePage';
 import { GamesPage } from '../pages/GamesPage';
+import { PasswordPage } from '../pages/PasswordPage';
 
 // Mock STOMP client for unit tests
 vi.mock('@stomp/stompjs', () => {
@@ -429,5 +430,206 @@ describe('KANTO Frontend Flows', () => {
     // Confirm ZERO playback/queue mutation endpoints were ever called
     const calledUrls = fetchMock.mock.calls.map(([u, init]) => `${init?.method ?? 'GET'} ${String(u)}`);
     expect(calledUrls.some((c) => /\/queue\/(start|restart|skip|clear|items)/.test(c))).toBe(false);
+  });
+
+  it('allows any participant to reverse a Password score while keeping music player mounted', async () => {
+    const groupDetail = {
+      id: 10,
+      name: 'Churrasco',
+      slug: 'churrasco',
+      inviteCode: 'CHUR01',
+      adminUserId: 1,
+      adminDisplayName: 'João',
+      myRole: 'PARTICIPANT',
+      queueVersion: 5,
+      memberCount: 4,
+      pendingSongsCount: 0,
+      settings: {
+        maxPendingSongsPerUser: 0,
+        allowDuplicateSongs: false,
+        allowParticipantReorder: true,
+        songTransitionSeconds: 10,
+        activeMode: 'PLAYLIST',
+        autoPlayPlaylistWhenKaraokeEmpty: true,
+      },
+      shareUrl: 'http://localhost:8080/?invite=CHUR01',
+      createdAt: '2026-12-07T20:00:00Z',
+    };
+
+    const playlistQueue = {
+      groupId: 10,
+      queueType: 'PLAYLIST',
+      queueVersion: 5,
+      currentSong: {
+        id: 201,
+        groupId: 10,
+        queueType: 'PLAYLIST',
+        videoId: 'vid_pagode_1',
+        title: 'Deixa Acontecer - Grupo Revelação',
+        thumbnailUrl: 'https://i.ytimg.com/vi/vid_pagode_1/mqdefault.jpg',
+        channelTitle: 'Deck',
+        durationSeconds: 240,
+        requestedByUserId: 1,
+        requestedByDisplayName: 'João',
+        position: 0,
+        status: 'PLAYING',
+        errorReason: null,
+        createdAt: '2026-12-07T20:00:00Z',
+        startedAt: '2026-12-07T20:01:00Z',
+        finishedAt: null,
+      },
+      upcomingSongs: [],
+      totalPending: 0,
+    };
+
+    const passwordState = {
+      matchId: 77,
+      groupId: 10,
+      status: 'IN_PROGRESS',
+      cardsPerTeam: 3,
+      startingTeamNumber: 1,
+      activeTeamNumber: 1,
+      currentTurnNumber: 1,
+      winnerTeamId: null,
+      winnerTeamName: null,
+      tie: false,
+      createdAt: '2026-12-10T20:00:00Z',
+      finishedAt: null,
+      teams: [
+        {
+          teamId: 1,
+          teamNumber: 1,
+          name: 'João e Daniela',
+          score: 1,
+          cardsCompleted: 0,
+          players: [
+            { userId: 1, displayName: 'João', playerOrder: 0 },
+            { userId: 2, displayName: 'Daniela', playerOrder: 1 },
+          ],
+        },
+        {
+          teamId: 2,
+          teamNumber: 2,
+          name: 'Pedro e Mariana',
+          score: 0,
+          cardsCompleted: 0,
+          players: [
+            { userId: 3, displayName: 'Pedro', playerOrder: 0 },
+            { userId: 4, displayName: 'Mariana', playerOrder: 1 },
+          ],
+        },
+      ],
+      currentTurn: {
+        turnId: 501,
+        turnNumber: 1,
+        teamId: 1,
+        teamNumber: 1,
+        teamName: 'João e Daniela',
+        clueGiverUserId: 1,
+        clueGiverDisplayName: 'João',
+        guesserUserId: 2,
+        guesserDisplayName: 'Daniela',
+        clueGiverReady: true,
+        status: 'ACTIVE',
+        correctCount: 1,
+        skippedCount: 0,
+        pendingCount: 3,
+        startedAt: '2026-12-10T20:01:00Z',
+        completedAt: null,
+        words: [
+          { wordId: 1001, wordOrder: 1, wordText: 'Elefante', status: 'CORRECT', activeScoreEventId: 9001 },
+          { wordId: 1002, wordOrder: 2, wordText: null, status: 'PENDING', activeScoreEventId: null },
+          { wordId: 1003, wordOrder: 3, wordText: null, status: 'PENDING', activeScoreEventId: null },
+          { wordId: 1004, wordOrder: 4, wordText: null, status: 'PENDING', activeScoreEventId: null },
+        ],
+      },
+      scoreEvents: [
+        {
+          eventId: 9001,
+          turnId: 501,
+          turnNumber: 1,
+          wordId: 1001,
+          wordText: 'Elefante',
+          teamId: 1,
+          teamNumber: 1,
+          teamName: 'João e Daniela',
+          eventType: 'POINT_AWARDED',
+          pointsDelta: 1,
+          actorUserId: 1,
+          actorDisplayName: 'João',
+          reversesEventId: null,
+          reversed: false,
+          reversedByUserId: null,
+          reversedByDisplayName: null,
+          reversedAt: null,
+          canReverse: true,
+          createdAt: '2026-12-10T20:02:00Z',
+        },
+      ],
+      stats: { totalTurnsCompleted: 0, totalWordsCorrect: 1, totalWordsSkipped: 0, totalReversals: 0 },
+    };
+
+    const reversedState = {
+      ...passwordState,
+      teams: [
+        { ...passwordState.teams[0], score: 0 },
+        passwordState.teams[1],
+      ],
+      scoreEvents: [
+        { ...passwordState.scoreEvents[0], reversed: true, canReverse: false, reversedByDisplayName: 'Pedro' },
+      ],
+    };
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/me')) {
+        return mockJsonResponse({ id: 3, username: 'pedro', displayName: 'Pedro', createdAt: '2026-12-07T20:00:00Z' });
+      }
+      if (url.endsWith('/api/groups/10')) return mockJsonResponse(groupDetail);
+      if (url.endsWith('/api/groups/10/members')) return mockJsonResponse([]);
+      if (url.includes('/api/groups/10/queue?mode=PLAYLIST')) return mockJsonResponse(playlistQueue);
+      if (url.includes('/api/groups/10/queue?mode=KARAOKE')) {
+        return mockJsonResponse({ groupId: 10, queueType: 'KARAOKE', queueVersion: 5, currentSong: null, upcomingSongs: [], totalPending: 0 });
+      }
+      if (url.endsWith('/api/groups/10/password/current')) return mockJsonResponse(passwordState);
+      if (url.endsWith('/api/groups/10/password/matches/77/score-events/9001/reverse') && init?.method === 'POST') {
+        return mockJsonResponse(reversedState);
+      }
+      return mockJsonResponse({});
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/groups/10/games/password']}>
+        <ToastProvider>
+          <AuthProvider>
+            <Routes>
+              <Route path="/groups/:groupId" element={<GroupLayout />}>
+                <Route path="games/password" element={<PasswordPage />} />
+              </Route>
+            </Routes>
+          </AuthProvider>
+        </ToastProvider>
+      </MemoryRouter>
+    );
+
+    const playerBar = await screen.findByTestId('persistent-now-playing-bar');
+    expect(playerBar).toHaveTextContent('Deixa Acontecer - Grupo Revelação');
+
+    // Pedro (opposing team, PARTICIPANT) clicks "Reverter ponto"
+    const user = userEvent.setup();
+    const reverseButtons = await screen.findAllByRole('button', { name: /reverter ponto/i });
+    await user.click(reverseButtons[0]);
+
+    // Confirmation modal opens identifying word and team
+    expect(await screen.findByText(/reverter pontuação\?/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /confirmar reversão/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/groups/10/password/matches/77/score-events/9001/reverse',
+        expect.objectContaining({ method: 'POST' })
+      );
+    });
+    expect(screen.getByTestId('persistent-now-playing-bar')).toBe(playerBar);
   });
 });

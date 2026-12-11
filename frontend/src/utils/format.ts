@@ -53,4 +53,11 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   GAME_ROOM_UPDATED: 'Sala de game atualizada',
   GAME_ROOM_CLOSED: 'Sala de game encerrada',
   GAME_ROOM_REMOVED: 'Sala de game removida',
+  PASSWORD_GAME_STARTED: 'Password iniciado',
+  PASSWORD_CARD_DEALT: 'Carta distribuída',
+  PASSWORD_WORD_CORRECT: 'Palavra acertada',
+  PASSWORD_POINT_REVERSED: 'Ponto revertido',
+  PASSWORD_WORD_SKIPPED: 'Palavra pulada',
+  PASSWORD_CARD_COMPLETED: 'Carta concluída',
+  PASSWORD_GAME_FINISHED: 'Password finalizado',
 };
