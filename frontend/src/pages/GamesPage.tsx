@@ -20,6 +20,8 @@ import {
   Trophy,
   Tv,
   Users,
+  Volume2,
+  VolumeX,
   XCircle,
 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
@@ -31,7 +33,7 @@ import { useGarticRealtime } from '../hooks/useGarticRealtime';
 import type { DrawingStroke, GarticRealtimeEvent, GarticState } from '../types/api';
 
 export function GamesPage() {
-  const { group, tvControl, toggleShowGamesOnTv } = useGroupContext();
+  const { group, tvControl, activeGame, toggleShowGamesOnTv, toggleGameSoundOnTv } = useGroupContext();
   const { user } = useAuth();
   const { notify } = useToast();
   const isAdmin = group.myRole === 'ADMIN';
@@ -290,6 +292,24 @@ export function GamesPage() {
             {tvControl.showGamesOnTv ? 'Jogos na TV: Ligado' : 'Jogos na TV: Desligado'}
           </button>
 
+          <button
+            type="button"
+            onClick={toggleGameSoundOnTv}
+            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              tvControl.gameSoundEnabled !== false
+                ? 'border-sky-500/35 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200'
+                : 'border-zinc-600/40 bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300'
+            }`}
+            title="Ligar ou desligar os efeitos sonoros dos jogos na TV"
+          >
+            {tvControl.gameSoundEnabled !== false ? (
+              <Volume2 className="h-4 w-4" />
+            ) : (
+              <VolumeX className="h-4 w-4" />
+            )}
+            {tvControl.gameSoundEnabled !== false ? 'Som jogos TV: Ligado' : 'Som jogos TV: Mudo'}
+          </button>
+
           <Link
             to={`/tv/${group.id}`}
             target="_blank"
@@ -309,6 +329,30 @@ export function GamesPage() {
         </div>
       ) : gartic.status === 'IDLE' ? (
         <div className="space-y-5">
+          {activeGame.hasActiveGame && activeGame.activeGame !== 'GARTIC' && (
+            <div className="rounded-2xl border border-amber-400/40 bg-amber-500/15 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                  Sala aberta agora: {activeGame.activeGameLabel}
+                </p>
+                <p className="text-sm text-zinc-100">
+                  {activeGame.message} Encerre a sala atual antes de abrir outro jogo.
+                </p>
+              </div>
+              <Link
+                to={
+                  activeGame.activeGame === 'PASSWORD'
+                    ? `/groups/${group.id}/games/password`
+                    : `/groups/${group.id}/games/impostor`
+                }
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 hover:bg-amber-300 px-4 py-2.5 text-xs font-extrabold text-black shrink-0"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Ir para {activeGame.activeGameLabel}
+              </Link>
+            </div>
+          )}
+
           {/* ================= IDLE: Card do KANTO Gartic ================= */}
           <section className="rounded-3xl border border-white/[0.09] bg-[#14141F] overflow-hidden shadow-2xl shadow-black/40">
           <div className="relative bg-gradient-to-r from-[#0C4A6E] via-[#1D4ED8] to-[#0284C7] px-6 py-7 overflow-hidden">
@@ -336,12 +380,19 @@ export function GamesPage() {
 
               <button
                 type="button"
-                disabled={acting}
+                disabled={acting || (activeGame.hasActiveGame && activeGame.activeGame !== 'GARTIC')}
                 onClick={handleJoinOrCreate}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 px-6 py-3.5 text-sm font-extrabold text-black shadow-xl transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-45 disabled:cursor-not-allowed px-6 py-3.5 text-sm font-extrabold text-black shadow-xl transition-colors cursor-pointer shrink-0"
+                title={
+                  activeGame.hasActiveGame && activeGame.activeGame !== 'GARTIC'
+                    ? `Encerre a sala de ${activeGame.activeGameLabel} primeiro`
+                    : undefined
+                }
               >
                 {acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4 fill-current" />}
-                Criar partida na TV
+                {activeGame.hasActiveGame && activeGame.activeGame !== 'GARTIC'
+                  ? 'Outro jogo aberto'
+                  : 'Criar partida na TV'}
               </button>
             </div>
           </div>
@@ -390,13 +441,19 @@ export function GamesPage() {
                 </div>
               </div>
 
-              <Link
-                to={`/groups/${group.id}/games/password`}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white hover:bg-violet-50 px-6 py-3.5 text-sm font-extrabold text-[#4C1D95] shadow-xl transition-colors shrink-0"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                Jogar Password
-              </Link>
+              {activeGame.hasActiveGame && activeGame.activeGame !== 'PASSWORD' ? (
+                <span className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white/15 border border-white/20 px-5 py-3 text-xs font-extrabold text-white/80 shrink-0">
+                  Outro jogo aberto ({activeGame.activeGameLabel})
+                </span>
+              ) : (
+                <Link
+                  to={`/groups/${group.id}/games/password`}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white hover:bg-violet-50 px-6 py-3.5 text-sm font-extrabold text-[#4C1D95] shadow-xl transition-colors shrink-0"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  {activeGame.activeGame === 'PASSWORD' ? 'Entrar no Password' : 'Jogar Password'}
+                </Link>
+              )}
             </div>
           </div>
 
@@ -454,13 +511,19 @@ export function GamesPage() {
                     Etiquetas NIIMBOT
                   </Link>
                 )}
-                <Link
-                  to={`/groups/${group.id}/games/impostor`}
-                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white hover:bg-rose-50 px-6 py-3.5 text-sm font-extrabold text-[#9F1239] shadow-xl transition-colors"
-                >
-                  <Play className="h-4 w-4 fill-current" />
-                  Jogar Impostor
-                </Link>
+                {activeGame.hasActiveGame && activeGame.activeGame !== 'IMPOSTOR' ? (
+                  <span className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white/15 border border-white/20 px-5 py-3 text-xs font-extrabold text-white/80">
+                    Outro jogo aberto ({activeGame.activeGameLabel})
+                  </span>
+                ) : (
+                  <Link
+                    to={`/groups/${group.id}/games/impostor`}
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white hover:bg-rose-50 px-6 py-3.5 text-sm font-extrabold text-[#9F1239] shadow-xl transition-colors"
+                  >
+                    <Play className="h-4 w-4 fill-current" />
+                    {activeGame.activeGame === 'IMPOSTOR' ? 'Entrar no Impostor' : 'Jogar Impostor'}
+                  </Link>
+                )}
               </div>
             </div>
           </div>

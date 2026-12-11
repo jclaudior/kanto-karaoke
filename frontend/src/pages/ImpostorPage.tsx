@@ -22,6 +22,8 @@ import {
   Tv,
   UserPlus,
   Users,
+  Volume2,
+  VolumeX,
   Vote,
   Wrench,
   X,
@@ -80,7 +82,7 @@ const STATUS_BADGE: Record<string, { label: string; className: string }> = {
 };
 
 export function ImpostorPage() {
-  const { group, tvControl, toggleShowGamesOnTv } = useGroupContext();
+  const { group, tvControl, toggleShowGamesOnTv, toggleGameSoundOnTv } = useGroupContext();
   const { user } = useAuth();
   const { notify } = useToast();
   const navigate = useNavigate();
@@ -454,6 +456,23 @@ export function ImpostorPage() {
               Impressão de etiquetas
             </Link>
           )}
+          <button
+            type="button"
+            onClick={toggleGameSoundOnTv}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer ${
+              tvControl.gameSoundEnabled !== false
+                ? 'border-sky-500/35 bg-sky-500/15 text-sky-200'
+                : 'border-zinc-600/40 bg-white/[0.05] text-zinc-300'
+            }`}
+            title="Ligar ou desligar os efeitos sonoros do jogo na TV"
+          >
+            {tvControl.gameSoundEnabled !== false ? (
+              <Volume2 className="h-4 w-4" />
+            ) : (
+              <VolumeX className="h-4 w-4" />
+            )}
+            {tvControl.gameSoundEnabled !== false ? 'Som TV: Ligado' : 'Som TV: Mudo'}
+          </button>
           <button
             type="button"
             onClick={toggleShowGamesOnTv}

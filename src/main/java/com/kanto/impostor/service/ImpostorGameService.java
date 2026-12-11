@@ -15,6 +15,7 @@ import com.kanto.repository.GroupMemberRepository;
 import com.kanto.repository.KaraokeGroupRepository;
 import com.kanto.repository.UserRepository;
 import com.kanto.security.GroupAuthorizationService;
+import com.kanto.service.ActiveGameService;
 import com.kanto.service.RealtimeEventService;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -74,6 +75,7 @@ public class ImpostorGameService {
     private final ImpostorWordBank wordBank;
     private final ImpostorEquipmentService equipmentService;
     private final RealtimeEventService realtimeEventService;
+    private final ActiveGameService activeGameService;
 
     public ImpostorGameService(
             ImpostorGameRepository gameRepository,
@@ -94,7 +96,8 @@ public class ImpostorGameService {
             GroupAuthorizationService authorizationService,
             ImpostorWordBank wordBank,
             ImpostorEquipmentService equipmentService,
-            RealtimeEventService realtimeEventService
+            RealtimeEventService realtimeEventService,
+            ActiveGameService activeGameService
     ) {
         this.gameRepository = gameRepository;
         this.playerRepository = playerRepository;
@@ -115,6 +118,7 @@ public class ImpostorGameService {
         this.wordBank = wordBank;
         this.equipmentService = equipmentService;
         this.realtimeEventService = realtimeEventService;
+        this.activeGameService = activeGameService;
     }
 
     // ===== Scheduled & Lazy Recovery for Sabotages and Phase Timers =====
@@ -242,6 +246,7 @@ public class ImpostorGameService {
     @Transactional
     public ImpostorPublicGameState createGame(Long groupId, Long userId, CreateImpostorGameRequest request) {
         GroupMember admin = authorizationService.requireAdmin(groupId, userId);
+        activeGameService.assertNoOtherActiveGame(groupId, "IMPOSTOR");
         KaraokeGroup group = groupRepository.findById(groupId)
                 .orElseThrow(() -> ApiException.notFound("Grupo não encontrado."));
 

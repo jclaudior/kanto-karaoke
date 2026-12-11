@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
+import { impostorApi, type ActiveGameStatus } from '../api/impostorClient';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useGroupRealtime, type ConnectionState } from '../hooks/useGroupRealtime';
@@ -52,8 +53,11 @@ interface GroupContextValue {
   connectionState: ConnectionState;
   lastEvent: RealtimeEvent | null;
   tvControl: TvControlState;
+  activeGame: ActiveGameStatus;
+  refreshActiveGame: () => Promise<void>;
   toggleTvPause: () => Promise<void>;
   toggleShowGamesOnTv: () => Promise<void>;
+  toggleGameSoundOnTv: () => Promise<void>;
   setQueue: (next: QueueState) => void;
   refreshGroup: () => Promise<void>;
   refreshQueue: (mode?: QueueMode) => Promise<void>;
@@ -87,7 +91,17 @@ export function GroupLayout() {
   const [copiedCode, setCopiedCode] = useState(false);
   const [switchingTv, setSwitchingTv] = useState(false);
   const [actingPlayback, setActingPlayback] = useState(false);
-  const [tvControl, setTvControl] = useState<TvControlState>({ paused: false, showGamesOnTv: true });
+  const [tvControl, setTvControl] = useState<TvControlState>({
+    paused: false,
+    showGamesOnTv: true,
+    gameSoundEnabled: true,
+  });
+  const [activeGame, setActiveGame] = useState<ActiveGameStatus>({
+    hasActiveGame: false,
+    activeGame: null,
+    activeGameLabel: null,
+    message: null,
+  });
   const [gameAnnouncement, setGameAnnouncement] = useState<GameLobbyAnnouncement | null>(null);
   const [dismissedAnnouncement, setDismissedAnnouncement] = useState(false);
 
@@ -123,6 +137,16 @@ export function GroupLayout() {
     setMembers(m);
   }, [groupId]);
 
+  const refreshActiveGame = useCallback(async () => {
+    if (!groupId || Number.isNaN(groupId)) return;
+    try {
+      const ag = await impostorApi.getActiveGame(groupId);
+      setActiveGame(ag);
+    } catch {
+      // ignore
+    }
+  }, [groupId]);
+
   const loadAll = useCallback(async () => {
     if (!groupId || Number.isNaN(groupId)) {
       setError('Grupo inválido.');
@@ -131,18 +155,25 @@ export function GroupLayout() {
     }
     try {
       setError(null);
-      const [g, kq, pq, m, tvc] = await Promise.all([
+      const [g, kq, pq, m, tvc, ag] = await Promise.all([
         api.groups.get(groupId),
         api.queue.get(groupId, 'KARAOKE'),
         api.queue.get(groupId, 'PLAYLIST'),
         api.groups.members(groupId),
         api.tvControl.get(groupId).catch(() => ({ paused: false, showGamesOnTv: true })),
+        impostorApi.getActiveGame(groupId).catch(() => ({
+          hasActiveGame: false,
+          activeGame: null,
+          activeGameLabel: null,
+          message: null,
+        })),
       ]);
       setGroup(g);
       setSelectedMode(g.settings.activeMode ?? 'KARAOKE');
       setKaraokeQueue(kq);
       setPlaylistQueue(pq);
       setMembers(m);
+      setActiveGame(ag);
       if (tvc && typeof tvc.paused === 'boolean' && typeof tvc.showGamesOnTv === 'boolean') {
         setTvControl(tvc);
       }
@@ -204,10 +235,11 @@ export function GroupLayout() {
           if (ann.active) {
             setDismissedAnnouncement(false);
           }
+          refreshActiveGame().catch(() => {});
         }
       }
     },
-    [refreshBothQueues, refreshGroup, refreshMembers]
+    [refreshActiveGame, refreshBothQueues, refreshGroup, refreshMembers]
   );
 
   const connectionState = useGroupRealtime({
@@ -239,6 +271,10 @@ export function GroupLayout() {
     [group, notify, refreshGroup]
   );
 
+  // Mantém o indicador de jogo ativo atualizado ao navegar
+  useEffect(() => {
+    refreshActiveGame().catch(() => {});
+  }, [location.pathname, refreshActiveGame]);
   const handleCopyInvite = async () => {
     if (!group) return;
     try {
@@ -327,6 +363,23 @@ export function GroupLayout() {
     }
   };
 
+  const toggleGameSoundOnTv = async () => {
+    if (!group) return;
+    const currentEnabled = tvControl.gameSoundEnabled ?? true;
+    try {
+      const next = await api.tvControl.setGameSoundEnabled(group.id, !currentEnabled);
+      setTvControl(next);
+      notify(
+        next.gameSoundEnabled !== false
+          ? 'Sons dos jogos na TV ativados.'
+          : 'Sons dos jogos na TV desligados (apenas música tocando).',
+        'info'
+      );
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Erro ao alterar som dos jogos na TV.', 'error');
+    }
+  };
+
   const handleCompactRestart = async () => {
     if (!group) return;
     setActingPlayback(true);
@@ -381,6 +434,7 @@ export function GroupLayout() {
       label: 'Sala de Games',
       shortLabel: 'Games',
       icon: Gamepad2,
+      notifyDot: activeGame.hasActiveGame,
     },
     { to: `/groups/${group.id}/participants`, end: false, label: 'Participantes', shortLabel: 'Pessoas', icon: Users },
     { to: `/groups/${group.id}/history`, end: false, label: 'Histórico', shortLabel: 'Histórico', icon: History },
@@ -407,8 +461,11 @@ export function GroupLayout() {
         connectionState,
         lastEvent,
         tvControl,
+        activeGame,
+        refreshActiveGame,
         toggleTvPause,
         toggleShowGamesOnTv,
+        toggleGameSoundOnTv,
         setQueue,
         refreshGroup,
         refreshQueue,
@@ -536,6 +593,15 @@ export function GroupLayout() {
                   {typeof item.badge === 'number' && item.badge > 0 && (
                     <span className="rounded-full bg-black/25 px-2 py-0.5 text-xs font-semibold">
                       {item.badge}
+                    </span>
+                  )}
+                  {'notifyDot' in item && item.notifyDot && (
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-300/50 px-2 py-0.5 text-[10px] font-extrabold text-amber-200"
+                      title={activeGame.message ?? 'Sala de jogo aberta'}
+                    >
+                      <span className="h-2 w-2 rounded-full bg-amber-400 animate-ping" />
+                      AO VIVO
                     </span>
                   )}
                 </NavLink>
@@ -894,6 +960,15 @@ export function GroupLayout() {
                         }`}
                       >
                         {item.badge}
+                      </span>
+                    )}
+                    {'notifyDot' in item && item.notifyDot && (
+                      <span
+                        className="absolute top-1.5 right-3.5 flex h-2.5 w-2.5"
+                        aria-label="Jogo ao vivo"
+                      >
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400" />
                       </span>
                     )}
                   </NavLink>

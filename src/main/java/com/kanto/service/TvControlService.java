@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class TvControlService {
 
-    public record TvControlState(boolean paused, boolean showGamesOnTv) {}
+    public record TvControlState(boolean paused, boolean showGamesOnTv, boolean gameSoundEnabled) {}
 
     private final GroupAuthorizationService authorizationService;
     private final RealtimeEventService realtimeEventService;
@@ -30,14 +30,15 @@ public class TvControlService {
 
     public TvControlState getState(Long groupId, Long userId) {
         authorizationService.requireMembership(groupId, userId);
-        return states.getOrDefault(groupId, new TvControlState(false, true));
+        return states.getOrDefault(groupId, new TvControlState(false, true, true));
     }
 
     public TvControlState setPaused(Long groupId, Long userId, boolean paused) {
         GroupMember member = authorizationService.requireMembership(groupId, userId);
         TvControlState updated = states.compute(groupId, (id, current) -> {
             boolean showGames = current != null ? current.showGamesOnTv() : true;
-            return new TvControlState(paused, showGames);
+            boolean gameSound = current != null ? current.gameSoundEnabled() : true;
+            return new TvControlState(paused, showGames, gameSound);
         });
 
         String actor = member.getUser().getDisplayName();
@@ -59,7 +60,8 @@ public class TvControlService {
         GroupMember member = authorizationService.requireMembership(groupId, userId);
         TvControlState updated = states.compute(groupId, (id, current) -> {
             boolean paused = current != null && current.paused();
-            return new TvControlState(paused, showGamesOnTv);
+            boolean gameSound = current != null ? current.gameSoundEnabled() : true;
+            return new TvControlState(paused, showGamesOnTv, gameSound);
         });
 
         String actor = member.getUser().getDisplayName();
@@ -73,6 +75,31 @@ public class TvControlService {
                         showGamesOnTv
                                 ? actor + " ativou a exibição dos jogos na TV."
                                 : actor + " ocultou os jogos na TV (mantendo apenas a música).",
+                        updated
+                )
+        );
+        return updated;
+    }
+
+    public TvControlState setGameSoundEnabled(Long groupId, Long userId, boolean gameSoundEnabled) {
+        GroupMember member = authorizationService.requireMembership(groupId, userId);
+        TvControlState updated = states.compute(groupId, (id, current) -> {
+            boolean paused = current != null && current.paused();
+            boolean showGames = current != null ? current.showGamesOnTv() : true;
+            return new TvControlState(paused, showGames, gameSoundEnabled);
+        });
+
+        String actor = member.getUser().getDisplayName();
+        realtimeEventService.publishAfterCommit(
+                groupId,
+                RealtimeEvent.of(
+                        "TV_CONTROL_UPDATED",
+                        groupId,
+                        0L,
+                        actor,
+                        gameSoundEnabled
+                                ? actor + " ativou os sons dos jogos na TV."
+                                : actor + " desligou os sons dos jogos na TV.",
                         updated
                 )
         );

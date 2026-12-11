@@ -296,6 +296,7 @@ export interface GameLobbyAnnouncement {
 export interface TvControlState {
   paused: boolean;
   showGamesOnTv: boolean;
+  gameSoundEnabled?: boolean;
 }
 
 export interface PasswordRealtimeEvent {

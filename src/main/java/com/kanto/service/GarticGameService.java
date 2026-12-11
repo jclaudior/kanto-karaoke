@@ -31,17 +31,28 @@ public class GarticGameService {
     private final GroupAuthorizationService authorizationService;
     private final GarticWordBank wordBank;
     private final RealtimeEventService realtimeEventService;
+    private final ActiveGameService activeGameService;
 
     private final ConcurrentHashMap<Long, MatchSession> sessions = new ConcurrentHashMap<>();
 
     public GarticGameService(
             GroupAuthorizationService authorizationService,
             GarticWordBank wordBank,
-            RealtimeEventService realtimeEventService
+            RealtimeEventService realtimeEventService,
+            ActiveGameService activeGameService
     ) {
         this.authorizationService = authorizationService;
         this.wordBank = wordBank;
         this.realtimeEventService = realtimeEventService;
+        this.activeGameService = activeGameService;
+    }
+
+    public boolean hasActiveSession(Long groupId) {
+        MatchSession session = sessions.get(groupId);
+        if (session == null) return false;
+        synchronized (session) {
+            return session.status != GarticStatus.IDLE && session.status != GarticStatus.FINISHED;
+        }
     }
 
     public GarticStateView getState(Long groupId, Long userId) {
@@ -64,6 +75,7 @@ public class GarticGameService {
         GarticStateView userView;
         synchronized (session) {
             if (session.status == GarticStatus.IDLE || session.status == GarticStatus.FINISHED) {
+                activeGameService.assertNoOtherActiveGame(groupId, "GARTIC");
                 session.resetToLobby(userId, displayName);
             } else {
                 boolean added = session.addPlayerIfAbsent(userId, displayName);

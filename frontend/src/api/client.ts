@@ -352,6 +352,11 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ showGamesOnTv }),
       }),
+    setGameSoundEnabled: (groupId: number, gameSoundEnabled: boolean) =>
+      request<TvControlState>(`/api/groups/${groupId}/tv-control/game-sound`, {
+        method: 'POST',
+        body: JSON.stringify({ gameSoundEnabled }),
+      }),
   },
 
   audit: {

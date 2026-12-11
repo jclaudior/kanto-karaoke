@@ -35,7 +35,16 @@ async function impostorRequest<T>(path: string, init: RequestInit = {}): Promise
   return data as T;
 }
 
+export interface ActiveGameStatus {
+  hasActiveGame: boolean;
+  activeGame: 'GARTIC' | 'PASSWORD' | 'IMPOSTOR' | null;
+  activeGameLabel: string | null;
+  message: string | null;
+}
+
 export const impostorApi = {
+  getActiveGame: (groupId: number) =>
+    impostorRequest<ActiveGameStatus>(`/api/groups/${groupId}/games/active`),
   // Equipments & Print Jobs
   listEquipments: (groupId: number) =>
     impostorRequest<ImpostorEquipment[]>(`/api/groups/${groupId}/impostor/equipments`),

@@ -467,6 +467,21 @@ class ImpostorGameIntegrationTest {
                 .andReturn();
         long gameId = objectMapper.readTree(createRes.getResponse().getContentAsString()).get("gameId").asLong();
 
+        // Active game coordinator reports IMPOSTOR and blocks opening Gartic or Password while Impostor is active!
+        mockMvc.perform(get("/api/groups/{id}/games/active", groupId).session(admin.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasActiveGame").value(true))
+                .andExpect(jsonPath("$.activeGame").value("IMPOSTOR"));
+
+        mockMvc.perform(post("/api/groups/{id}/gartic/join", groupId).session(admin.session()))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(post("/api/groups/{id}/password/lobby/open", groupId)
+                        .session(admin.session())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isConflict());
+
         // Non-admin cannot add test players
         mockMvc.perform(post("/api/groups/{id}/impostor/games/{gameId}/test-players", groupId, gameId)
                         .session(guest.session())

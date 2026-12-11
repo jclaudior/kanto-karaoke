@@ -12,6 +12,7 @@ public class TvControlController {
 
     public record SetPausedRequest(boolean paused) {}
     public record SetShowGamesRequest(boolean showGamesOnTv) {}
+    public record SetGameSoundRequest(boolean gameSoundEnabled) {}
 
     private final TvControlService tvControlService;
 
@@ -43,5 +44,14 @@ public class TvControlController {
             @RequestBody SetShowGamesRequest request
     ) {
         return tvControlService.setShowGamesOnTv(groupId, principal.getId(), request.showGamesOnTv());
+    }
+
+    @PostMapping("/game-sound")
+    public TvControlState setGameSoundEnabled(
+            @AuthenticationPrincipal KantoUserPrincipal principal,
+            @PathVariable Long groupId,
+            @RequestBody SetGameSoundRequest request
+    ) {
+        return tvControlService.setGameSoundEnabled(groupId, principal.getId(), request.gameSoundEnabled());
     }
 }

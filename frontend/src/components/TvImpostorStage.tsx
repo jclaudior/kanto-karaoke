@@ -37,6 +37,8 @@ interface TvImpostorStageProps {
   shareUrl: string;
   onDismiss: () => void;
   onDuckMusic?: (durationMs: number) => void;
+  gameSoundEnabled?: boolean;
+  onToggleGameSound?: () => void;
 }
 
 /**
@@ -51,9 +53,24 @@ export function TvImpostorStage({
   shareUrl,
   onDismiss,
   onDuckMusic,
+  gameSoundEnabled = true,
+  onToggleGameSound,
 }: TvImpostorStageProps) {
   const [secondsLeft, setSecondsLeft] = useState(0);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [localSoundEnabled, setLocalSoundEnabled] = useState(gameSoundEnabled);
+
+  useEffect(() => {
+    setLocalSoundEnabled(gameSoundEnabled);
+  }, [gameSoundEnabled]);
+
+  const soundEnabled = onToggleGameSound ? gameSoundEnabled : localSoundEnabled;
+  const handleToggleSound = () => {
+    if (onToggleGameSound) {
+      onToggleGameSound();
+    } else {
+      setLocalSoundEnabled((v) => !v);
+    }
+  };
 
   const prevStatusRef = useRef<ImpostorGameStatus | null>(null);
   const prevSabotagedCountRef = useRef<number | null>(null);
@@ -158,7 +175,7 @@ export function TvImpostorStage({
 
           <button
             type="button"
-            onClick={() => setSoundEnabled((v) => !v)}
+            onClick={handleToggleSound}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer transition-colors ${
               soundEnabled
                 ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'

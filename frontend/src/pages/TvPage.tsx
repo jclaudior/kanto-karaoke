@@ -1231,6 +1231,12 @@ export function TvPage() {
             shareUrl={shareUrl}
             onDismiss={() => setImpostorDismissedGameId(impostorState.gameId)}
             onDuckMusic={duckMusicForSound}
+            gameSoundEnabled={tvControl.gameSoundEnabled !== false}
+            onToggleGameSound={() => {
+              const next = !(tvControl.gameSoundEnabled !== false);
+              setTvControl((prev) => ({ ...prev, gameSoundEnabled: next }));
+              api.tvControl.setGameSoundEnabled(group.id, next).catch(() => {});
+            }}
           />
         )}
     </div>

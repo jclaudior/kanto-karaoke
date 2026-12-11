@@ -138,9 +138,10 @@ export function QrScannerModal({
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const extracted = extractEquipmentCode(manualCode);
+    const cleanedSuffix = manualCode.trim().toUpperCase().replace(/^EQ-/, '').replace(/[^A-Z0-9]/g, '');
+    const extracted = extractEquipmentCode(`EQ-${cleanedSuffix}`);
     if (!extracted) {
-      setManualError('Código inválido. Digite o código da etiqueta (ex: EQ-AYSKE2).');
+      setManualError('Código inválido. Digite os caracteres após EQ- (ex: AYSKE2).');
       return;
     }
     setManualError(null);
@@ -243,21 +244,31 @@ export function QrScannerModal({
           ) : (
             <form onSubmit={handleManualSubmit} className="space-y-3">
               <label htmlFor="manualEqCode" className="block text-xs font-semibold text-zinc-300">
-                Código impresso na etiqueta (ex: EQ-AYSKE2 ou AYSKE2)
+                Digite apenas o código após <strong className="font-mono text-rose-300">EQ-</strong> (ex: AYSKE2)
               </label>
-              <input
-                id="manualEqCode"
-                type="text"
-                value={manualCode}
-                onChange={(e) => {
-                  setManualCode(e.target.value.toUpperCase());
-                  if (manualError) setManualError(null);
-                }}
-                placeholder="EQ-XXXXXX"
-                autoFocus
-                autoComplete="off"
-                className="w-full rounded-xl border border-white/15 bg-[#0B0B12] px-4 py-3 font-mono text-base font-extrabold tracking-widest text-white placeholder:text-zinc-500 focus:border-violet-400 focus:outline-none uppercase"
-              />
+              <div className="flex items-stretch rounded-xl border border-white/15 bg-[#0B0B12] overflow-hidden focus-within:border-violet-400">
+                <span className="inline-flex items-center px-3.5 bg-white/[0.06] border-r border-white/10 font-mono text-base font-extrabold tracking-widest text-rose-300 select-none">
+                  EQ-
+                </span>
+                <input
+                  id="manualEqCode"
+                  type="text"
+                  value={manualCode}
+                  onChange={(e) => {
+                    const sanitized = e.target.value
+                      .toUpperCase()
+                      .replace(/^EQ-?/i, '')
+                      .replace(/[^A-Z0-9]/g, '')
+                      .slice(0, 12);
+                    setManualCode(sanitized);
+                    if (manualError) setManualError(null);
+                  }}
+                  placeholder="AYSKE2"
+                  autoFocus
+                  autoComplete="off"
+                  className="flex-1 bg-transparent px-3.5 py-3 font-mono text-base font-extrabold tracking-widest text-white placeholder:text-zinc-500 focus:outline-none uppercase"
+                />
+              </div>
               {manualError && <p className="text-xs text-rose-300 font-semibold">{manualError}</p>}
               <button
                 type="submit"
@@ -265,7 +276,7 @@ export function QrScannerModal({
                 className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-45 px-5 py-3 text-sm font-extrabold text-white cursor-pointer"
               >
                 <QrCode className="h-4 w-4" />
-                Acessar equipamento
+                Acessar EQ-{manualCode || 'XXXXXX'}
               </button>
             </form>
           )}

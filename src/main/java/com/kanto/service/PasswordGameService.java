@@ -35,6 +35,7 @@ public class PasswordGameService {
     private final PasswordCardCatalog cardCatalog;
     private final AuditLogService auditLogService;
     private final RealtimeEventService realtimeEventService;
+    private final ActiveGameService activeGameService;
     private final ConcurrentHashMap<Long, PasswordLobbySession> lobbies = new ConcurrentHashMap<>();
 
     public PasswordGameService(
@@ -49,7 +50,8 @@ public class PasswordGameService {
             GroupAuthorizationService authorizationService,
             PasswordCardCatalog cardCatalog,
             AuditLogService auditLogService,
-            RealtimeEventService realtimeEventService
+            RealtimeEventService realtimeEventService,
+            ActiveGameService activeGameService
     ) {
         this.matchRepository = matchRepository;
         this.teamRepository = teamRepository;
@@ -63,6 +65,15 @@ public class PasswordGameService {
         this.cardCatalog = cardCatalog;
         this.auditLogService = auditLogService;
         this.realtimeEventService = realtimeEventService;
+        this.activeGameService = activeGameService;
+    }
+
+    public boolean hasOpenLobby(Long groupId) {
+        PasswordLobbySession lobby = lobbies.get(groupId);
+        if (lobby == null) return false;
+        synchronized (lobby) {
+            return lobby.open;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -91,6 +102,7 @@ public class PasswordGameService {
 
     public PasswordLobbyView openLobby(Long groupId, Long userId, OpenPasswordLobbyRequest request) {
         GroupMember actor = authorizationService.requireMembership(groupId, userId);
+        activeGameService.assertNoOtherActiveGame(groupId, "PASSWORD");
         if (matchRepository.findFirstByGroupIdAndStatusOrderByCreatedAtDesc(groupId, PasswordMatchStatus.IN_PROGRESS).isPresent()) {
             throw ApiException.conflict(
                     "PASSWORD_MATCH_IN_PROGRESS",
@@ -271,6 +283,7 @@ public class PasswordGameService {
     @Transactional
     public PasswordPublicStateResponse createMatch(Long groupId, Long userId, CreatePasswordMatchRequest request) {
         GroupMember actor = authorizationService.requireMembership(groupId, userId);
+        activeGameService.assertNoOtherActiveGame(groupId, "PASSWORD");
         KaraokeGroup group = groupRepository.findById(groupId)
                 .orElseThrow(() -> ApiException.notFound("Grupo não encontrado."));
 
