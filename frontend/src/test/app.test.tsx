@@ -354,18 +354,28 @@ describe('KANTO Frontend Flows', () => {
       totalPending: 0,
     };
 
-    const garticRoom = {
-      id: 99,
+    const garticState = {
       groupId: 10,
-      gameProvider: 'GARTIC',
-      roomName: 'Gartic do Churrasco',
-      roomUrl: 'https://gartic.io/0123abcd',
-      roomCode: '0123abcd',
-      active: true,
-      createdByUserId: 1,
-      createdByDisplayName: 'João',
-      createdAt: '2026-12-07T20:02:00Z',
-      updatedAt: '2026-12-07T20:02:00Z',
+      status: 'DRAWING',
+      roundNumber: 1,
+      totalRounds: 3,
+      roundDurationSeconds: 80,
+      roundEndsAtEpochMs: Date.now() + 60000,
+      hostUserId: 1,
+      drawerUserId: 1,
+      drawerDisplayName: 'João',
+      category: 'Comida',
+      wordHint: '_ _ _ _ _ _ _ _ _',
+      wordLength: 9,
+      revealedWord: null,
+      secretWord: null,
+      players: [
+        { userId: 1, displayName: 'João', score: 0, guessedThisRound: false, isDrawer: true, isHost: true },
+        { userId: 2, displayName: 'Daniela', score: 0, guessedThisRound: false, isDrawer: false, isHost: false },
+      ],
+      guesses: [],
+      strokes: [],
+      winnerDisplayName: null,
     };
 
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
@@ -379,7 +389,7 @@ describe('KANTO Frontend Flows', () => {
       if (url.includes('/api/groups/10/queue?mode=KARAOKE')) {
         return mockJsonResponse({ groupId: 10, queueType: 'KARAOKE', queueVersion: 5, currentSong: null, upcomingSongs: [], totalPending: 0 });
       }
-      if (url.endsWith('/api/groups/10/games')) return mockJsonResponse([garticRoom]);
+      if (url.endsWith('/api/groups/10/gartic')) return mockJsonResponse(garticState);
       return mockJsonResponse({});
     });
 
@@ -406,10 +416,7 @@ describe('KANTO Frontend Flows', () => {
     await user.click(screen.getAllByRole('link', { name: /sala de games|games/i })[0]);
 
     expect(await screen.findByRole('heading', { name: /sala de games/i })).toBeInTheDocument();
-    const enterLink = await screen.findByRole('link', { name: /entrar no jogo/i });
-    expect(enterLink).toHaveAttribute('href', 'https://gartic.io/0123abcd');
-    expect(enterLink).toHaveAttribute('target', '_blank');
-    expect(enterLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(await screen.findByPlaceholderText(/o que é o desenho/i)).toBeInTheDocument();
 
     // Same persistent DOM node remained mounted!
     expect(screen.getByTestId('persistent-now-playing-bar')).toBe(playerBarBefore);

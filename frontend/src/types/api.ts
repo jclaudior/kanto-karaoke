@@ -58,6 +58,76 @@ export interface GameRoomRealtimeEvent {
   room: GameRoom | null;
 }
 
+export type GarticStatus = 'IDLE' | 'LOBBY' | 'DRAWING' | 'ROUND_END' | 'FINISHED';
+
+export interface StrokePoint {
+  x: number;
+  y: number;
+}
+
+export interface DrawingStroke {
+  id: string;
+  color: string;
+  width: number;
+  eraser: boolean;
+  points: StrokePoint[];
+}
+
+export interface GarticPlayer {
+  userId: number;
+  displayName: string;
+  score: number;
+  guessedThisRound: boolean;
+  isDrawer: boolean;
+  isHost: boolean;
+}
+
+export interface GarticGuessEntry {
+  id: string;
+  userId: number | null;
+  displayName: string;
+  text: string;
+  kind: 'GUESS' | 'CORRECT' | 'CLOSE' | 'SYSTEM';
+  timestamp: string;
+}
+
+export interface GarticState {
+  groupId: number;
+  status: GarticStatus;
+  roundNumber: number;
+  totalRounds: number;
+  roundDurationSeconds: number;
+  roundEndsAtEpochMs: number | null;
+  hostUserId: number | null;
+  drawerUserId: number | null;
+  drawerDisplayName: string | null;
+  category: string | null;
+  wordHint: string | null;
+  wordLength: number;
+  revealedWord: string | null;
+  secretWord: string | null;
+  players: GarticPlayer[];
+  guesses: GarticGuessEntry[];
+  strokes: DrawingStroke[];
+  winnerDisplayName: string | null;
+}
+
+export interface SubmitGuessResponse {
+  outcome: 'CORRECT' | 'CLOSE' | 'WRONG' | 'ALREADY_GUESSED';
+  pointsAwarded: number;
+  feedback: string | null;
+  state: GarticState;
+}
+
+export interface GarticRealtimeEvent {
+  type: 'STATE_UPDATED' | 'STROKE_ADDED' | 'GUESS_ADDED';
+  groupId: number;
+  timestamp: string;
+  state: GarticState | null;
+  stroke: DrawingStroke | null;
+  guess: GarticGuessEntry | null;
+}
+
 export interface User {
   id: number;
   username: string;

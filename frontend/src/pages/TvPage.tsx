@@ -17,8 +17,18 @@ import { QRCodeSVG } from 'qrcode.react';
 import { api, ApiError } from '../api/client';
 import { BrandLogo } from '../components/BrandLogo';
 import { EqualizerBars } from '../components/EqualizerBars';
+import { TvGarticStage } from '../components/TvGarticStage';
+import { useGarticRealtime } from '../hooks/useGarticRealtime';
 import { useGroupRealtime } from '../hooks/useGroupRealtime';
-import type { GroupDetail, GroupMember, QueueMode, QueueState, RealtimeEvent } from '../types/api';
+import type {
+  GarticRealtimeEvent,
+  GarticState,
+  GroupDetail,
+  GroupMember,
+  QueueMode,
+  QueueState,
+  RealtimeEvent,
+} from '../types/api';
 import { formatDuration } from '../utils/format';
 
 interface YTPlayerInstance {
@@ -80,6 +90,7 @@ export function TvPage() {
   const [karaokeQueue, setKaraokeQueue] = useState<QueueState | null>(null);
   const [playlistQueue, setPlaylistQueue] = useState<QueueState | null>(null);
   const [members, setMembers] = useState<GroupMember[]>([]);
+  const [garticState, setGarticState] = useState<GarticState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -129,6 +140,44 @@ export function TvPage() {
   useEffect(() => {
     loadState();
   }, [loadState]);
+
+  const loadGarticState = useCallback(async () => {
+    if (!groupId || Number.isNaN(groupId)) return;
+    try {
+      const gs = await api.gartic.getState(groupId);
+      setGarticState(gs);
+    } catch {
+      // ignore — never affect TV music playback
+    }
+  }, [groupId]);
+
+  useEffect(() => {
+    loadGarticState();
+  }, [loadGarticState]);
+
+  const handleGarticEvent = useCallback((event: GarticRealtimeEvent) => {
+    if (event.type === 'STATE_UPDATED' && event.state) {
+      setGarticState(event.state);
+    } else if (event.type === 'STROKE_ADDED' && event.stroke) {
+      const stroke = event.stroke;
+      setGarticState((prev) =>
+        prev ? { ...prev, strokes: [...prev.strokes, stroke] } : prev
+      );
+    } else if (event.type === 'GUESS_ADDED' && event.guess) {
+      const guess = event.guess;
+      setGarticState((prev) =>
+        prev ? { ...prev, guesses: [...prev.guesses.slice(-44), guess] } : prev
+      );
+    }
+  }, []);
+
+  useGarticRealtime({
+    groupId: group ? group.id : null,
+    onEvent: handleGarticEvent,
+    onReconnected: () => {
+      loadGarticState().catch(() => {});
+    },
+  });
 
   const configuredTransitionRef = useRef<number>(10);
   configuredTransitionRef.current = group?.settings.songTransitionSeconds ?? 10;
@@ -994,6 +1043,16 @@ export function TvPage() {
           </div>
         </div>
       </footer>
+
+      {/* Native KANTO Gartic TV Overlay — YouTube player stays mounted underneath without interrupting music! */}
+      {garticState && garticState.status !== 'IDLE' && (
+        <TvGarticStage
+          group={group}
+          gartic={garticState}
+          currentSong={currentSong}
+          shareUrl={shareUrl}
+        />
+      )}
     </div>
   );
 }

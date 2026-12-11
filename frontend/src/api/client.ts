@@ -1,8 +1,10 @@
 import type {
   AuditAction,
   AuditLogEntry,
+  DrawingStroke,
   GameProvider,
   GameRoom,
+  GarticState,
   GroupDetail,
   GroupMember,
   GroupRole,
@@ -10,6 +12,7 @@ import type {
   GroupSummary,
   QueueMode,
   QueueState,
+  SubmitGuessResponse,
   UpsertGameRoomPayload,
   User,
   YouTubeSearchResponse,
@@ -226,6 +229,37 @@ export const api = {
       request<void>(`/api/groups/${groupId}/games/${provider}`, {
         method: 'DELETE',
       }),
+  },
+
+  gartic: {
+    getState: (groupId: number) => request<GarticState>(`/api/groups/${groupId}/gartic`),
+    join: (groupId: number) =>
+      request<GarticState>(`/api/groups/${groupId}/gartic/join`, { method: 'POST' }),
+    leave: (groupId: number) =>
+      request<GarticState>(`/api/groups/${groupId}/gartic/leave`, { method: 'POST' }),
+    start: (groupId: number, payload?: { totalRounds?: number; roundDurationSeconds?: number }) =>
+      request<GarticState>(`/api/groups/${groupId}/gartic/start`, {
+        method: 'POST',
+        body: JSON.stringify(payload ?? {}),
+      }),
+    addStroke: (groupId: number, stroke: DrawingStroke) =>
+      request<GarticState>(`/api/groups/${groupId}/gartic/strokes`, {
+        method: 'POST',
+        body: JSON.stringify(stroke),
+      }),
+    undo: (groupId: number) =>
+      request<GarticState>(`/api/groups/${groupId}/gartic/undo`, { method: 'POST' }),
+    clear: (groupId: number) =>
+      request<GarticState>(`/api/groups/${groupId}/gartic/clear`, { method: 'POST' }),
+    guess: (groupId: number, text: string) =>
+      request<SubmitGuessResponse>(`/api/groups/${groupId}/gartic/guess`, {
+        method: 'POST',
+        body: JSON.stringify({ text }),
+      }),
+    skip: (groupId: number) =>
+      request<GarticState>(`/api/groups/${groupId}/gartic/skip`, { method: 'POST' }),
+    end: (groupId: number) =>
+      request<GarticState>(`/api/groups/${groupId}/gartic/end`, { method: 'POST' }),
   },
 
   audit: {

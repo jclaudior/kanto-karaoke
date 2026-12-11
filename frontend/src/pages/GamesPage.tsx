@@ -1,606 +1,732 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  AlertTriangle,
-  Check,
-  Copy,
-  ExternalLink,
+  CheckCircle2,
+  Clock,
+  Crown,
   Gamepad2,
-  Link2,
   Loader2,
+  LogOut,
+  MessageSquare,
   Palette,
   Pencil,
-  PowerOff,
-  Save,
-  ShieldCheck,
+  Play,
+  Send,
+  SkipForward,
   Sparkles,
-  Trash2,
-  X,
+  Trophy,
+  Tv,
+  Users,
+  XCircle,
 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
+import { GarticCanvas } from '../components/GarticCanvas';
 import { useGroupContext } from '../components/GroupLayout';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { useGameRoomRealtime } from '../hooks/useGameRoomRealtime';
-import type { GameRoom, GameRoomRealtimeEvent } from '../types/api';
-import { formatDateTime } from '../utils/format';
-
-const GARTIC_OFFICIAL_URL = 'https://gartic.io';
+import { useGarticRealtime } from '../hooks/useGarticRealtime';
+import type { DrawingStroke, GarticRealtimeEvent, GarticState } from '../types/api';
 
 export function GamesPage() {
   const { group } = useGroupContext();
+  const { user } = useAuth();
   const { notify } = useToast();
   const isAdmin = group.myRole === 'ADMIN';
 
-  const [garticRoom, setGarticRoom] = useState<GameRoom | null>(null);
+  const [gartic, setGartic] = useState<GarticState | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [acting, setActing] = useState(false);
 
-  const [editing, setEditing] = useState(false);
-  const [roomName, setRoomName] = useState('');
-  const [roomUrl, setRoomUrl] = useState('');
-  const [roomCode, setRoomCode] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [closing, setClosing] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+  const [totalRounds, setTotalRounds] = useState(3);
+  const [roundDurationSeconds, setRoundDurationSeconds] = useState(80);
+  const [guessText, setGuessText] = useState('');
+  const [sendingGuess, setSendingGuess] = useState(false);
+  const [closeFeedback, setCloseFeedback] = useState<string | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState(0);
 
-  const [copiedLink, setCopiedLink] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
-
-  const loadRooms = useCallback(async () => {
-    setError(null);
+  const loadState = useCallback(async () => {
     try {
-      const rooms = await api.games.list(group.id);
-      const found = rooms.find((r) => r.gameProvider === 'GARTIC') ?? null;
-      setGarticRoom(found);
+      const state = await api.gartic.getState(group.id);
+      setGartic(state);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Não foi possível carregar a Sala de Games.');
+      notify(err instanceof ApiError ? err.message : 'Erro ao carregar a Sala de Games.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [group.id]);
+  }, [group.id, notify]);
 
   useEffect(() => {
     setLoading(true);
-    loadRooms();
-  }, [loadRooms]);
+    loadState();
+  }, [loadState]);
 
-  // Canal WebSocket independente (/topic/groups/{groupId}/games) — nunca toca no player musical
-  const handleGameEvent = useCallback(
-    (event: GameRoomRealtimeEvent) => {
-      if (event.gameProvider !== 'GARTIC') return;
-      if (event.type === 'GAME_ROOM_REMOVED') {
-        setGarticRoom(null);
-        setEditing(false);
-      } else if (event.room) {
-        setGarticRoom(event.room);
-      } else {
-        loadRooms().catch(() => {});
+  // Independent WebSocket for KANTO Gartic (/topic/groups/{groupId}/gartic)
+  const handleGarticEvent = useCallback(
+    (event: GarticRealtimeEvent) => {
+      if (event.type === 'STATE_UPDATED' && event.state) {
+        const next = event.state;
+        setGartic((prev) => {
+          // Preserve secretWord if I'm still the drawer of the same round, or refetch below
+          const sameDrawerTurn =
+            prev &&
+            prev.status === 'DRAWING' &&
+            next.status === 'DRAWING' &&
+            prev.roundNumber === next.roundNumber &&
+            prev.drawerUserId === next.drawerUserId &&
+            prev.drawerUserId === user?.id;
+          return {
+            ...next,
+            secretWord: sameDrawerTurn ? prev.secretWord : next.secretWord,
+          };
+        });
+
+        // If I just became the drawer on a new turn, fetch my secret word securely via HTTP
+        if (next.status === 'DRAWING' && next.drawerUserId === user?.id && !next.secretWord) {
+          api.gartic
+            .getState(group.id)
+            .then((personalState) => setGartic(personalState))
+            .catch(() => {});
+        }
+      } else if (event.type === 'STROKE_ADDED' && event.stroke) {
+        const stroke = event.stroke;
+        setGartic((prev) => {
+          if (!prev) return prev;
+          if (prev.strokes.some((s) => s.id === stroke.id)) return prev;
+          return { ...prev, strokes: [...prev.strokes, stroke] };
+        });
+      } else if (event.type === 'GUESS_ADDED' && event.guess) {
+        const guess = event.guess;
+        setGartic((prev) => {
+          if (!prev) return prev;
+          if (prev.guesses.some((g) => g.id === guess.id)) return prev;
+          return { ...prev, guesses: [...prev.guesses.slice(-44), guess] };
+        });
       }
     },
-    [loadRooms]
+    [group.id, user?.id]
   );
 
-  useGameRoomRealtime({
+  useGarticRealtime({
     groupId: group.id,
-    onEvent: handleGameEvent,
+    onEvent: handleGarticEvent,
     onReconnected: () => {
-      loadRooms().catch(() => {});
+      loadState().catch(() => {});
     },
   });
 
-  const openEditForm = () => {
-    setRoomName(garticRoom?.roomName ?? `Sala Gartic — ${group.name}`);
-    setRoomUrl(garticRoom?.roomUrl ?? '');
-    setRoomCode(garticRoom?.roomCode ?? '');
-    setEditing(true);
-  };
+  // Countdown ticker
+  useEffect(() => {
+    const update = () => {
+      if (!gartic?.roundEndsAtEpochMs) {
+        setSecondsLeft(0);
+        return;
+      }
+      setSecondsLeft(Math.max(0, Math.ceil((gartic.roundEndsAtEpochMs - Date.now()) / 1000)));
+    };
+    update();
+    const id = window.setInterval(update, 500);
+    return () => window.clearInterval(id);
+  }, [gartic?.roundEndsAtEpochMs]);
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanedUrl = roomUrl.trim();
-    if (!cleanedUrl) {
-      notify('Informe o link oficial da sala do Gartic.', 'error');
-      return;
-    }
-
-    setSaving(true);
+  const handleJoinOrCreate = async () => {
+    setActing(true);
     try {
-      const saved = await api.games.upsert(group.id, 'GARTIC', {
-        roomName: roomName.trim() || undefined,
-        roomUrl: cleanedUrl,
-        roomCode: roomCode.trim() || undefined,
-      });
-      setGarticRoom(saved);
-      setEditing(false);
+      const next = await api.gartic.join(group.id);
+      setGartic(next);
       notify(
-        garticRoom ? 'Sala Gartic atualizada para todo o grupo!' : 'Sala Gartic configurada com sucesso!',
+        next.status === 'LOBBY'
+          ? 'Partida pronta! A sala já aparece na TV!'
+          : 'Você entrou na partida de KANTO Gartic!',
         'success'
       );
     } catch (err) {
-      notify(err instanceof ApiError ? err.message : 'Não foi possível salvar a sala do Gartic.', 'error');
+      notify(err instanceof ApiError ? err.message : 'Erro ao entrar na partida.', 'error');
     } finally {
-      setSaving(false);
+      setActing(false);
     }
   };
 
-  const handleCloseRoom = async () => {
-    setClosing(true);
+  const handleLeave = async () => {
+    setActing(true);
     try {
-      const closed = await api.games.close(group.id, 'GARTIC');
-      setGarticRoom(closed);
-      setEditing(false);
-      notify('Sala Gartic encerrada. A música do grupo segue tocando normalmente.', 'info');
+      const next = await api.gartic.leave(group.id);
+      setGartic(next);
+      notify('Você saiu da partida.', 'info');
     } catch (err) {
-      notify(err instanceof ApiError ? err.message : 'Erro ao encerrar a sala.', 'error');
+      notify(err instanceof ApiError ? err.message : 'Erro ao sair da partida.', 'error');
     } finally {
-      setClosing(false);
+      setActing(false);
     }
   };
 
-  const handleRemoveRoom = async () => {
-    setRemoving(true);
+  const handleStartMatch = async () => {
+    setActing(true);
     try {
-      await api.games.remove(group.id, 'GARTIC');
-      setGarticRoom(null);
-      setEditing(false);
-      setConfirmRemoveOpen(false);
-      notify('Configuração da sala Gartic removida.', 'info');
+      const next = await api.gartic.start(group.id, { totalRounds, roundDurationSeconds });
+      setGartic(next);
+      notify('Partida iniciada na TV! Bom jogo!', 'success');
     } catch (err) {
-      notify(err instanceof ApiError ? err.message : 'Erro ao remover configuração.', 'error');
+      notify(err instanceof ApiError ? err.message : 'Não foi possível iniciar a partida.', 'error');
     } finally {
-      setRemoving(false);
+      setActing(false);
     }
   };
 
-  const copyText = async (text: string, kind: 'link' | 'code') => {
+  const handleCommitStroke = useCallback(
+    (stroke: DrawingStroke) => {
+      // Optimistic local append for instant feel on touch devices
+      setGartic((prev) => (prev ? { ...prev, strokes: [...prev.strokes, stroke] } : prev));
+      api.gartic.addStroke(group.id, stroke).catch(() => {
+        loadState().catch(() => {});
+      });
+    },
+    [group.id, loadState]
+  );
+
+  const handleUndo = async () => {
     try {
-      await navigator.clipboard.writeText(text);
-      if (kind === 'link') {
-        setCopiedLink(true);
-        notify('Link da sala Gartic copiado!', 'success');
-        window.setTimeout(() => setCopiedLink(false), 2000);
-      } else {
-        setCopiedCode(true);
-        notify('Código da sala copiado!', 'success');
-        window.setTimeout(() => setCopiedCode(false), 2000);
-      }
+      const next = await api.gartic.undo(group.id);
+      setGartic(next);
     } catch {
-      notify(kind === 'link' ? `Link: ${text}` : `Código: ${text}`, 'info');
+      // ignore
     }
   };
 
-  const isRoomActive = Boolean(garticRoom && garticRoom.active);
+  const handleClear = async () => {
+    try {
+      const next = await api.gartic.clear(group.id);
+      setGartic(next);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSkipTurn = async () => {
+    setActing(true);
+    try {
+      const next = await api.gartic.skip(group.id);
+      setGartic(next);
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Erro ao pular rodada.', 'error');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleEndMatch = async () => {
+    setActing(true);
+    try {
+      const next = await api.gartic.end(group.id);
+      setGartic(next);
+      notify('Partida encerrada. A TV voltou para a música!', 'info');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Erro ao encerrar partida.', 'error');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleSubmitGuess = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = guessText.trim();
+    if (!cleaned) return;
+    setSendingGuess(true);
+    setCloseFeedback(null);
+    try {
+      const res = await api.gartic.guess(group.id, cleaned);
+      setGartic(res.state);
+      setGuessText('');
+      if (res.outcome === 'CORRECT') {
+        notify(res.feedback ?? 'Você acertou!', 'success');
+      } else if (res.outcome === 'CLOSE') {
+        setCloseFeedback(res.feedback ?? 'Quase! Você chegou muito perto!');
+      }
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Não foi possível enviar o palpite.', 'error');
+    } finally {
+      setSendingGuess(false);
+    }
+  };
+
+  const myPlayer = gartic?.players.find((p) => p.userId === user?.id) ?? null;
+  const isHost = Boolean(gartic && user && gartic.hostUserId === user.id);
+  const canManage = isHost || isAdmin;
+  const isMyTurnToDraw = Boolean(
+    gartic && user && gartic.status === 'DRAWING' && gartic.drawerUserId === user.id
+  );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-2">
+          <div className="inline-flex items-center gap-2 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-sky-300 mb-2">
             <Gamepad2 className="h-3.5 w-3.5" />
-            Entretenimento do grupo
+            Jogo ao vivo na TV
           </div>
           <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-white">
             Sala de Games
           </h2>
-          <p className="text-sm text-zinc-400 mt-1">
+          <p className="text-sm text-zinc-400 mt-0.5">
             Enquanto a música toca, a diversão continua.
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-3.5 py-2 text-xs text-emerald-200 self-start sm:self-auto">
-          <Sparkles className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-          <span>O jogo abre em nova aba sem pausar a música do KANTO</span>
-        </div>
+        <Link
+          to={`/tv/${group.id}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-2 rounded-xl border border-fuchsia-500/30 bg-fuchsia-500/10 hover:bg-fuchsia-500/20 px-3.5 py-2 text-xs font-semibold text-fuchsia-200 self-start sm:self-auto transition-colors"
+        >
+          <Tv className="h-4 w-4" />
+          Abrir Tela da TV
+        </Link>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 flex items-center gap-2.5"
-        >
-          <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
-          <span>{error}</span>
+      {loading || !gartic ? (
+        <div className="rounded-3xl border border-white/[0.08] bg-[#14141F] py-14 flex flex-col items-center justify-center gap-3 text-zinc-400">
+          <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
+          <p className="text-sm">Conectando à Sala de Games...</p>
         </div>
-      )}
-
-      {/* Gartic Game Card (only game available in V1) */}
-      <section className="rounded-3xl border border-white/[0.09] bg-[#14141F] overflow-hidden shadow-2xl shadow-black/40">
-        {/* Gartic Visual Identity Banner */}
-        <div className="relative bg-gradient-to-r from-[#0C4A6E] via-[#1D4ED8] to-[#0284C7] px-5 py-6 sm:px-7 sm:py-7 overflow-hidden">
-          <div className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-amber-400/20 blur-2xl" />
-          <div className="pointer-events-none absolute -left-8 -bottom-12 h-36 w-36 rounded-full bg-cyan-300/20 blur-2xl" />
-
-          <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center shadow-lg shrink-0">
-                <div className="relative flex items-center justify-center">
-                  <Palette className="h-8 w-8 text-amber-300" />
-                  <Pencil className="h-4 w-4 text-white absolute -bottom-1 -right-1" />
+      ) : gartic.status === 'IDLE' ? (
+        /* ================= IDLE: Card do KANTO Gartic ================= */
+        <section className="rounded-3xl border border-white/[0.09] bg-[#14141F] overflow-hidden shadow-2xl shadow-black/40">
+          <div className="relative bg-gradient-to-r from-[#0C4A6E] via-[#1D4ED8] to-[#0284C7] px-6 py-7 overflow-hidden">
+            <div className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-amber-400/20 blur-2xl" />
+            <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="h-16 w-16 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center shadow-lg shrink-0">
+                  <div className="relative flex items-center justify-center">
+                    <Palette className="h-8 w-8 text-amber-300" />
+                    <Pencil className="h-4 w-4 text-white absolute -bottom-1 -right-1" />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-display text-2xl font-extrabold text-white">Gartic</h3>
+                    <span className="rounded-full bg-emerald-400/25 border border-emerald-300/40 px-2.5 py-0.5 text-[11px] font-bold text-emerald-100">
+                      Disponível
+                    </span>
+                  </div>
+                  <p className="text-sm text-sky-100/90 mt-1">
+                    Desenhe, adivinhe e divirta-se com o grupo.
+                  </p>
                 </div>
               </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-display text-2xl font-extrabold text-white tracking-tight">
-                    Gartic
-                  </h3>
-                  <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold text-white">
-                    Disponível
-                  </span>
-                </div>
-                <p className="text-sm text-sky-100/90 mt-1">
-                  Desenhe, adivinhe e divirta-se com o grupo.
-                </p>
-              </div>
+
+              <button
+                type="button"
+                disabled={acting}
+                onClick={handleJoinOrCreate}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 px-6 py-3.5 text-sm font-extrabold text-black shadow-xl transition-colors cursor-pointer shrink-0"
+              >
+                {acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4 fill-current" />}
+                Criar partida na TV
+              </button>
+            </div>
+          </div>
+
+          <div className="p-6 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-zinc-300">
+            <div className="rounded-2xl border border-white/[0.07] bg-[#10101A] p-4 space-y-1">
+              <p className="font-bold text-white">1. Aparece na TV</p>
+              <p className="text-zinc-400">
+                Ao criar a partida, o quadro de desenho e o placar aparecem automaticamente na TV enquanto a música continua tocando!
+              </p>
+            </div>
+            <div className="rounded-2xl border border-white/[0.07] bg-[#10101A] p-4 space-y-1">
+              <p className="font-bold text-white">2. Desenhe no celular</p>
+              <p className="text-zinc-400">
+                Na sua vez, você recebe a palavra secreta e desenha com o dedo na tela — o traço sai ao vivo na TV.
+              </p>
+            </div>
+            <div className="rounded-2xl border border-white/[0.07] bg-[#10101A] p-4 space-y-1">
+              <p className="font-bold text-white">3. Adivinhe e pontue</p>
+              <p className="text-zinc-400">
+                Os outros participantes escrevem o que acham que é o desenho. Quem acerta mais rápido ganha mais pontos!
+              </p>
+            </div>
+          </div>
+        </section>
+      ) : gartic.status === 'LOBBY' ? (
+        /* ================= LOBBY ================= */
+        <section className="rounded-3xl border border-sky-500/30 bg-[#141624] p-5 sm:p-7 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-3 py-1 text-[11px] font-bold text-emerald-300">
+                <Sparkles className="h-3.5 w-3.5" />
+                Sala aberta na TV!
+              </span>
+              <h3 className="font-display text-2xl font-extrabold text-white mt-2">
+                KANTO Gartic — Aguardando jogadores
+              </h3>
+              <p className="text-sm text-zinc-400 mt-0.5">
+                Todos do grupo podem entrar pelo celular na aba Sala de Games.
+              </p>
             </div>
 
-            {/* Room status pill */}
-            <div className="shrink-0">
-              {loading ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-black/25 px-3 py-1.5 text-xs font-semibold text-white/80">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Verificando sala...
-                </span>
-              ) : isRoomActive ? (
-                <span className="inline-flex items-center gap-2 rounded-full border border-emerald-300/40 bg-emerald-500/25 px-3.5 py-1.5 text-xs font-bold text-emerald-100">
-                  <span className="h-2 w-2 rounded-full bg-emerald-300 animate-pulse" />
-                  Sala configurada e ativa
-                </span>
-              ) : garticRoom ? (
-                <span className="inline-flex items-center gap-2 rounded-full border border-amber-300/40 bg-amber-500/25 px-3.5 py-1.5 text-xs font-bold text-amber-100">
-                  <span className="h-2 w-2 rounded-full bg-amber-300" />
-                  Sala encerrada
-                </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {!myPlayer ? (
+                <button
+                  type="button"
+                  disabled={acting}
+                  onClick={handleJoinOrCreate}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-5 py-3 text-sm font-extrabold text-black cursor-pointer"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  Entrar na partida
+                </button>
               ) : (
-                <span className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-black/25 px-3.5 py-1.5 text-xs font-semibold text-sky-100">
-                  <span className="h-2 w-2 rounded-full bg-zinc-300" />
-                  Sala não configurada
-                </span>
+                <button
+                  type="button"
+                  disabled={acting}
+                  onClick={handleLeave}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.1] px-4 py-2.5 text-xs font-semibold text-zinc-200 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Sair da sala
+                </button>
               )}
             </div>
           </div>
-        </div>
 
-        {/* Card Body */}
-        <div className="p-5 sm:p-7 space-y-6">
-          {loading ? (
-            <div className="py-10 flex flex-col items-center justify-center gap-3 text-zinc-400">
-              <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
-              <p className="text-sm">Carregando configuração da sala...</p>
+          {/* Players List */}
+          <div className="rounded-2xl border border-white/[0.08] bg-[#0D101B] p-4 space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-2 font-bold text-zinc-200">
+                <Users className="h-4 w-4 text-sky-400" />
+                Jogadores prontos ({gartic.players.length})
+              </span>
+              <span className="text-zinc-500">Mínimo recomendado: 2 jogadores</span>
             </div>
-          ) : isRoomActive && garticRoom ? (
-            <div className="space-y-5">
-              {/* Active Room Details */}
-              <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] p-4 sm:p-5 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                  <div className="space-y-1 min-w-0">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                      Sala compartilhada do grupo
-                    </p>
-                    <h4 className="font-display text-lg sm:text-xl font-bold text-white break-words">
-                      {garticRoom.roomName}
-                    </h4>
-                    <p className="text-xs text-zinc-400">
-                      Configurada por{' '}
-                      <span className="text-zinc-200 font-medium">{garticRoom.createdByDisplayName}</span>{' '}
-                      • Atualizada em {formatDateTime(garticRoom.updatedAt)}
-                    </p>
-                  </div>
+            <div className="flex flex-wrap gap-2">
+              {gartic.players.map((p) => (
+                <span
+                  key={p.userId}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-white"
+                >
+                  {p.isHost && <Crown className="h-3.5 w-3.5 text-amber-300" />}
+                  {p.displayName}
+                </span>
+              ))}
+            </div>
+          </div>
 
-                  <a
-                    href={garticRoom.roomUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-5 py-3 text-sm font-extrabold text-black shadow-lg shadow-emerald-600/20 transition-colors shrink-0"
+          {/* Host / Admin Start Controls */}
+          {canManage && (
+            <div className="rounded-2xl border border-white/[0.08] bg-[#0F1322] p-4 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="garticRounds" className="block text-xs font-semibold text-zinc-400 mb-1.5">
+                    Número de rodadas
+                  </label>
+                  <select
+                    id="garticRounds"
+                    value={totalRounds}
+                    onChange={(e) => setTotalRounds(Number(e.target.value))}
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#090B12] px-3 py-2.5 text-sm text-white focus:border-sky-500 focus:outline-none"
                   >
-                    <ExternalLink className="h-4 w-4" />
-                    Entrar no jogo
-                  </a>
+                    <option value={2}>2 rodadas</option>
+                    <option value={3}>3 rodadas (Padrão)</option>
+                    <option value={5}>5 rodadas</option>
+                  </select>
                 </div>
 
-                {/* Link & Code copy bar */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-white/[0.07]">
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#0D0D15] px-3 py-2.5 min-w-0">
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                        Link da sala
-                      </p>
-                      <p className="text-xs text-sky-300 font-mono truncate">{garticRoom.roomUrl}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => copyText(garticRoom.roomUrl, 'link')}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.05] hover:bg-white/[0.1] px-2.5 py-1.5 text-xs font-semibold text-zinc-200 shrink-0 cursor-pointer"
+                <div>
+                  <label htmlFor="garticDuration" className="block text-xs font-semibold text-zinc-400 mb-1.5">
+                    Tempo por desenho
+                  </label>
+                  <select
+                    id="garticDuration"
+                    value={roundDurationSeconds}
+                    onChange={(e) => setRoundDurationSeconds(Number(e.target.value))}
+                    className="w-full rounded-xl border border-white/[0.12] bg-[#090B12] px-3 py-2.5 text-sm text-white focus:border-sky-500 focus:outline-none"
+                  >
+                    <option value={60}>60 segundos</option>
+                    <option value={80}>80 segundos (Padrão)</option>
+                    <option value={100}>100 segundos</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={acting}
+                  onClick={handleEndMatch}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-4 py-2.5 text-xs font-semibold text-rose-300 cursor-pointer"
+                >
+                  <XCircle className="h-4 w-4" />
+                  Cancelar partida
+                </button>
+                <button
+                  type="button"
+                  disabled={acting}
+                  onClick={handleStartMatch}
+                  className="inline-flex items-center gap-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 px-6 py-3 text-sm font-extrabold text-black cursor-pointer"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  Começar jogo na TV
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : gartic.status === 'DRAWING' || gartic.status === 'ROUND_END' ? (
+        /* ================= ACTIVE GAME (DRAWING / ROUND_END) ================= */
+        <div className="space-y-4">
+          {/* Status / Word / Timer Bar */}
+          <div
+            className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+              isMyTurnToDraw
+                ? 'border-amber-400/45 bg-amber-500/10'
+                : 'border-sky-500/30 bg-[#141726]'
+            }`}
+          >
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-bold uppercase tracking-wider text-sky-300">
+                  Rodada {gartic.roundNumber}/{gartic.totalRounds}
+                </span>
+                {gartic.category && (
+                  <span className="rounded-full bg-white/[0.08] px-2.5 py-0.5 text-[11px] font-semibold text-zinc-200">
+                    {gartic.category}
+                  </span>
+                )}
+              </div>
+
+              {gartic.status === 'ROUND_END' ? (
+                <p className="font-display text-lg font-extrabold text-emerald-300">
+                  A palavra era: {gartic.revealedWord}
+                </p>
+              ) : isMyTurnToDraw ? (
+                <div>
+                  <p className="text-xs font-semibold text-amber-200">Sua vez de desenhar! Desenhe:</p>
+                  <p className="font-display text-2xl font-extrabold text-white tracking-wide">
+                    {gartic.secretWord ?? 'Carregando palavra...'}
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <p className="text-xs text-zinc-400">
+                    <strong className="text-amber-300">{gartic.drawerDisplayName}</strong> está desenhando
+                  </p>
+                  <p className="font-mono text-lg sm:text-xl font-extrabold tracking-[0.18em] text-white mt-0.5">
+                    {gartic.wordHint}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 font-display text-base font-extrabold ${
+                  secondsLeft <= 15 && gartic.status === 'DRAWING'
+                    ? 'border-rose-500/50 bg-rose-500/20 text-rose-200'
+                    : 'border-sky-500/35 bg-sky-500/15 text-sky-200'
+                }`}
+              >
+                <Clock className="h-4 w-4" />
+                {secondsLeft}s
+              </div>
+
+              {(isMyTurnToDraw || canManage) && (
+                <button
+                  type="button"
+                  disabled={acting}
+                  onClick={handleSkipTurn}
+                  className="inline-flex items-center gap-1 rounded-xl border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] px-3 py-2 text-xs font-semibold text-zinc-200 cursor-pointer"
+                  title="Pular para a próxima vez"
+                >
+                  <SkipForward className="h-3.5 w-3.5" />
+                  Pular
+                </button>
+              )}
+
+              {canManage && (
+                <button
+                  type="button"
+                  disabled={acting}
+                  onClick={handleEndMatch}
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-2 text-xs font-semibold text-rose-300 cursor-pointer"
+                  title="Encerrar partida e voltar TV para Playlist"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  Encerrar
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Drawing Board (Interactive for drawer, live view for guessers) */}
+          <GarticCanvas
+            strokes={gartic.strokes}
+            interactive={isMyTurnToDraw && gartic.status === 'DRAWING'}
+            onCommitStroke={handleCommitStroke}
+            onUndo={handleUndo}
+            onClear={handleClear}
+          />
+
+          {/* Guess Input (for non-drawers during DRAWING) */}
+          {!isMyTurnToDraw && gartic.status === 'DRAWING' && (
+            <div className="space-y-2">
+              {myPlayer?.guessedThisRound ? (
+                <div className="rounded-2xl border border-emerald-500/35 bg-emerald-500/15 px-4 py-3.5 flex items-center gap-2.5 text-sm font-bold text-emerald-200">
+                  <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
+                  Você acertou! Aguarde os outros jogadores terminarem a rodada.
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitGuess} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={guessText}
+                    onChange={(e) => {
+                      setGuessText(e.target.value);
+                      if (closeFeedback) setCloseFeedback(null);
+                    }}
+                    placeholder="O que é o desenho? Digite seu palpite..."
+                    autoComplete="off"
+                    className="flex-1 rounded-2xl border border-white/[0.14] bg-[#121420] px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sendingGuess || !guessText.trim()}
+                    className="inline-flex items-center gap-1.5 rounded-2xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 px-5 py-3 text-sm font-extrabold text-black cursor-pointer shrink-0"
+                  >
+                    <Send className="h-4 w-4" />
+                    Enviar
+                  </button>
+                </form>
+              )}
+
+              {closeFeedback && (
+                <p className="text-xs font-bold text-amber-300 px-1">{closeFeedback}</p>
+              )}
+            </div>
+          )}
+
+          {/* Live Guesses + Compact Scoreboard */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="rounded-2xl border border-white/[0.08] bg-[#141420] p-4 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-300">
+                <MessageSquare className="h-4 w-4" />
+                Palpites ao vivo
+              </div>
+              <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1 flex flex-col-reverse">
+                {gartic.guesses.length === 0 ? (
+                  <p className="text-xs text-zinc-500 py-4 text-center">Nenhum palpite enviado ainda.</p>
+                ) : (
+                  [...gartic.guesses].reverse().map((g) => (
+                    <div
+                      key={g.id}
+                      className={`rounded-xl px-3 py-1.5 text-xs ${
+                        g.kind === 'CORRECT'
+                          ? 'bg-emerald-500/20 border border-emerald-500/30 text-emerald-200 font-bold'
+                          : g.kind === 'SYSTEM'
+                            ? 'bg-sky-500/10 text-sky-200 font-medium'
+                            : 'bg-white/[0.04] text-zinc-200'
+                      }`}
                     >
-                      {copiedLink ? (
+                      {g.kind === 'GUESS' ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-emerald-400" />
-                          Copiado
+                          <strong className="text-white">{g.displayName}:</strong> {g.text}
                         </>
                       ) : (
-                        <>
-                          <Copy className="h-3.5 w-3.5" />
-                          Copiar link
-                        </>
+                        g.text
                       )}
-                    </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-white/[0.08] bg-[#141420] p-4 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+                <Trophy className="h-4 w-4" />
+                Placar ({gartic.players.length})
+              </div>
+              <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                {gartic.players.map((p, idx) => (
+                  <div
+                    key={p.userId}
+                    className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs border ${
+                      p.isDrawer
+                        ? 'border-amber-400/35 bg-amber-400/10'
+                        : p.guessedThisRound
+                          ? 'border-emerald-500/35 bg-emerald-500/15'
+                          : 'border-white/[0.05] bg-white/[0.03]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-bold text-zinc-400">{idx + 1}º</span>
+                      <span className="font-semibold text-white truncate">{p.displayName}</span>
+                      {p.isDrawer && <span className="text-[10px] text-amber-300 font-bold">🎨</span>}
+                      {p.guessedThisRound && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />}
+                    </div>
+                    <span className="font-display font-extrabold text-sky-300">{p.score} pts</span>
                   </div>
-
-                  {garticRoom.roomCode ? (
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#0D0D15] px-3 py-2.5 min-w-0">
-                      <div className="min-w-0">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                          Código da sala
-                        </p>
-                        <p className="text-sm text-white font-mono font-bold truncate">
-                          {garticRoom.roomCode}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => copyText(garticRoom.roomCode!, 'code')}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.05] hover:bg-white/[0.1] px-2.5 py-1.5 text-xs font-semibold text-zinc-200 shrink-0 cursor-pointer"
-                      >
-                        {copiedCode ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-emerald-400" />
-                            Copiado
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" />
-                            Copiar código
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center rounded-xl border border-white/[0.06] bg-[#0D0D15]/60 px-3 py-2.5 text-xs text-zinc-400">
-                      Clique em <strong className="text-zinc-200 mx-1">Entrar no jogo</strong> e escolha seu apelido no Gartic.
-                    </div>
-                  )}
-                </div>
+                ))}
               </div>
-
-              {/* Admin actions for active room */}
-              {isAdmin && !editing && (
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={openEditForm}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 hover:bg-sky-500/25 px-4 py-2 text-xs font-semibold text-sky-200 transition-colors cursor-pointer"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Atualizar sala
-                  </button>
-                  <button
-                    type="button"
-                    disabled={closing}
-                    onClick={handleCloseRoom}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-amber-200 transition-colors cursor-pointer"
-                  >
-                    <PowerOff className="h-3.5 w-3.5" />
-                    {closing ? 'Encerrando...' : 'Encerrar sala'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={removing}
-                    onClick={() => setConfirmRemoveOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-rose-300 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Remover configuração
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            /* Not Configured or Closed state */
-            <div className="rounded-2xl border border-dashed border-white/[0.12] bg-[#10101A] p-6 text-center space-y-3">
-              <div className="h-12 w-12 rounded-2xl bg-sky-500/15 border border-sky-500/25 flex items-center justify-center mx-auto">
-                <Gamepad2 className="h-6 w-6 text-sky-400" />
-              </div>
-              <h4 className="font-display text-lg font-bold text-white">
-                {garticRoom ? 'A sala de Gartic foi encerrada' : 'Nenhuma sala de Gartic ativa ainda'}
-              </h4>
-              <p className="text-sm text-zinc-400 max-w-lg mx-auto">
-                {isAdmin
-                  ? 'Crie uma sala no Gartic.io, copie o link de convite e cole abaixo para liberar o acesso para todo o grupo.'
-                  : 'Peça ao administrador do grupo para criar uma sala no Gartic.io e configurar o link aqui.'}
-              </p>
-
-              {isAdmin && !editing && (
-                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                  <a
-                    href={GARTIC_OFFICIAL_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] px-4 py-2.5 text-xs font-semibold text-white transition-colors"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5 text-sky-400" />
-                    Criar sala no Gartic.io
-                  </a>
-                  <button
-                    type="button"
-                    onClick={openEditForm}
-                    className="inline-flex items-center gap-2 rounded-xl bg-sky-500 hover:bg-sky-400 px-5 py-2.5 text-xs font-bold text-black transition-colors cursor-pointer"
-                  >
-                    <Link2 className="h-3.5 w-3.5" />
-                    {garticRoom ? 'Reativar / Configurar nova sala' : 'Configurar sala Gartic'}
-                  </button>
-                  {garticRoom && (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmRemoveOpen(true)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-4 py-2.5 text-xs font-semibold text-rose-300 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Remover configuração
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Admin Configuration Form */}
-          {isAdmin && editing && (
-            <form
-              onSubmit={handleSave}
-              className="rounded-2xl border border-sky-500/30 bg-[#101320] p-5 space-y-4"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h4 className="font-display text-base font-bold text-white">
-                    {garticRoom ? 'Atualizar sala do Gartic' : 'Configurar sala do Gartic'}
-                  </h4>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    1) Crie a sala em{' '}
-                    <a
-                      href={GARTIC_OFFICIAL_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-sky-400 hover:underline font-medium"
-                    >
-                      gartic.io ↗
-                    </a>{' '}
-                    • 2) Copie o link de convite • 3) Cole abaixo para o grupo entrar.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEditing(false)}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] cursor-pointer"
-                  aria-label="Fechar formulário"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="sm:col-span-2">
-                  <label htmlFor="garticRoomUrl" className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Link da sala Gartic *
-                  </label>
-                  <input
-                    id="garticRoomUrl"
-                    type="url"
-                    required
-                    value={roomUrl}
-                    onChange={(e) => setRoomUrl(e.target.value)}
-                    placeholder="https://gartic.io/0123abcd"
-                    className="w-full rounded-xl border border-white/[0.12] bg-[#0A0C14] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
-                  />
-                  <p className="mt-1 flex items-center gap-1.5 text-[11px] text-zinc-400">
-                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                    Aceita apenas links HTTPS oficiais (gartic.io, garticphone.com, gartic.com.br ou gartic.com).
-                  </p>
-                </div>
-
-                <div>
-                  <label htmlFor="garticRoomName" className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Nome ou identificação da sala
-                  </label>
-                  <input
-                    id="garticRoomName"
-                    type="text"
-                    maxLength={120}
-                    value={roomName}
-                    onChange={(e) => setRoomName(e.target.value)}
-                    placeholder={`Sala Gartic — ${group.name}`}
-                    className="w-full rounded-xl border border-white/[0.12] bg-[#0A0C14] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="garticRoomCode" className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Código da sala (opcional)
-                  </label>
-                  <input
-                    id="garticRoomCode"
-                    type="text"
-                    maxLength={64}
-                    value={roomCode}
-                    onChange={(e) => setRoomCode(e.target.value)}
-                    placeholder="Ex.: 0123abcd (extraído do link se vazio)"
-                    className="w-full rounded-xl border border-white/[0.12] bg-[#0A0C14] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => setEditing(false)}
-                  className="rounded-xl border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] px-4 py-2.5 text-xs font-semibold text-zinc-300 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex items-center gap-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 px-5 py-2.5 text-xs font-bold text-black cursor-pointer"
-                >
-                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                  {saving ? 'Salvando...' : 'Salvar sala para o grupo'}
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-      </section>
-
-      {/* Confirm Remove Modal */}
-      {confirmRemoveOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="remove-game-room-title"
-          onClick={() => {
-            if (!removing) setConfirmRemoveOpen(false);
-          }}
-        >
-          <div
-            className="w-full max-w-md rounded-3xl border border-rose-500/30 bg-[#161622] p-6 shadow-2xl space-y-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start gap-3.5">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-400">
-                <AlertTriangle className="h-6 w-6" />
-              </div>
-              <div className="space-y-1.5">
-                <h3 id="remove-game-room-title" className="font-display text-lg font-extrabold text-white">
-                  Remover configuração do Gartic?
-                </h3>
-                <p className="text-sm text-zinc-300 leading-relaxed">
-                  O link compartilhado deixará de aparecer para os participantes na Sala de Games. A música e a playlist não serão afetadas.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                disabled={removing}
-                onClick={() => setConfirmRemoveOpen(false)}
-                className="rounded-xl border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] px-4 py-2.5 text-sm font-semibold text-zinc-200 cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={removing}
-                onClick={handleRemoveRoom}
-                className="inline-flex items-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 px-4 py-2.5 text-sm font-bold text-white cursor-pointer"
-              >
-                <Trash2 className="h-4 w-4" />
-                {removing ? 'Removendo...' : 'Sim, remover'}
-              </button>
             </div>
           </div>
         </div>
+      ) : (
+        /* ================= FINISHED PODIUM ================= */
+        <section className="rounded-3xl border border-amber-400/35 bg-[#141624] p-6 sm:p-8 text-center space-y-6">
+          <div className="h-16 w-16 rounded-2xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center mx-auto">
+            <Trophy className="h-8 w-8 text-amber-300" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-xs font-bold uppercase tracking-widest text-amber-300">Fim de jogo!</p>
+            <h3 className="font-display text-2xl sm:text-3xl font-extrabold text-white">
+              {gartic.winnerDisplayName
+                ? `Vitória de ${gartic.winnerDisplayName}!`
+                : 'Partida finalizada!'}
+            </h3>
+          </div>
+
+          <div className="max-w-md mx-auto space-y-2">
+            {gartic.players.map((p, idx) => (
+              <div
+                key={p.userId}
+                className={`flex items-center justify-between rounded-2xl px-4 py-3 border ${
+                  idx === 0
+                    ? 'border-amber-400/45 bg-amber-400/15'
+                    : 'border-white/[0.07] bg-white/[0.03]'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <span className="font-bold text-amber-300">
+                    {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}º`}
+                  </span>
+                  <span className="font-bold text-white">{p.displayName}</span>
+                </div>
+                <span className="font-display font-extrabold text-sky-300">{p.score} pts</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              disabled={acting}
+              onClick={handleJoinOrCreate}
+              className="inline-flex items-center gap-2 rounded-xl bg-sky-500 hover:bg-sky-400 px-5 py-3 text-sm font-extrabold text-black cursor-pointer"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              Nova partida
+            </button>
+            {canManage && (
+              <button
+                type="button"
+                disabled={acting}
+                onClick={handleEndMatch}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.1] px-5 py-3 text-sm font-semibold text-zinc-200 cursor-pointer"
+              >
+                Voltar TV para Playlist
+              </button>
+            )}
+          </div>
+        </section>
       )}
     </div>
   );

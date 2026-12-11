@@ -27,6 +27,14 @@ public class RealtimeEventService {
         publishDestinationAfterCommit("/topic/groups/" + groupId + "/games", event);
     }
 
+    /**
+     * Canal WebSocket dedicado e independente para o jogo nativo KANTO Gartic
+     * (/topic/groups/{groupId}/gartic), totalmente isolado da fila musical e do player.
+     */
+    public void publishGarticEvent(Long groupId, Object event) {
+        messagingTemplate.convertAndSend("/topic/groups/" + groupId + "/gartic", event);
+    }
+
     private void publishDestinationAfterCommit(String destination, Object payload) {
         Runnable send = () -> messagingTemplate.convertAndSend(destination, payload);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
