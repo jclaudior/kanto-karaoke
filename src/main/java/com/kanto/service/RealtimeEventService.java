@@ -43,6 +43,14 @@ public class RealtimeEventService {
         publishDestinationAfterCommit("/topic/groups/" + groupId + "/password", event);
     }
 
+    /**
+     * Canal WebSocket dedicado e independente para o jogo Impostor
+     * (/topic/groups/{groupId}/impostor) — transmite apenas dados públicos.
+     */
+    public void publishImpostorEventAfterCommit(Long groupId, Object event) {
+        publishDestinationAfterCommit("/topic/groups/" + groupId + "/impostor", event);
+    }
+
     private void publishDestinationAfterCommit(String destination, Object payload) {
         Runnable send = () -> messagingTemplate.convertAndSend(destination, payload);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {

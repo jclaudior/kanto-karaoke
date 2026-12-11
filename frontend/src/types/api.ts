@@ -285,7 +285,7 @@ export interface PasswordLobby {
 }
 
 export interface GameLobbyAnnouncement {
-  game: 'GARTIC' | 'PASSWORD';
+  game: 'GARTIC' | 'PASSWORD' | 'IMPOSTOR';
   active: boolean;
   hostDisplayName: string | null;
   playerCount: number;

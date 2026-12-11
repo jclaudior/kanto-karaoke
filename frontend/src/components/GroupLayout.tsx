@@ -814,6 +814,7 @@ export function GroupLayout() {
             !dismissedAnnouncement &&
             !(
               (gameAnnouncement.game === 'PASSWORD' && location.pathname.endsWith('/games/password')) ||
+              (gameAnnouncement.game === 'IMPOSTOR' && location.pathname.includes('/games/impostor')) ||
               (gameAnnouncement.game === 'GARTIC' && location.pathname.endsWith('/games'))
             ) && (
               <div
@@ -824,7 +825,13 @@ export function GroupLayout() {
                   <Gamepad2 className="h-4 w-4 text-amber-300 shrink-0" />
                   <span className="text-zinc-100 font-medium truncate">
                     {gameAnnouncement.message ||
-                      `Partida de ${gameAnnouncement.game === 'PASSWORD' ? 'Password' : 'Gartic'} aberta!`}
+                      `Partida de ${
+                        gameAnnouncement.game === 'PASSWORD'
+                          ? 'Password'
+                          : gameAnnouncement.game === 'IMPOSTOR'
+                            ? 'Impostor'
+                            : 'Gartic'
+                      } aberta!`}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -832,7 +839,9 @@ export function GroupLayout() {
                     to={
                       gameAnnouncement.game === 'PASSWORD'
                         ? `/groups/${group.id}/games/password`
-                        : `/groups/${group.id}/games`
+                        : gameAnnouncement.game === 'IMPOSTOR'
+                          ? `/groups/${group.id}/games/impostor`
+                          : `/groups/${group.id}/games`
                     }
                     className="inline-flex items-center gap-1 rounded-lg bg-amber-400 hover:bg-amber-300 px-3 py-1 text-[11px] font-extrabold text-black transition-colors"
                   >

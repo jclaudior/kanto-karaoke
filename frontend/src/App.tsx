@@ -6,10 +6,13 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { AdminPage } from './pages/AdminPage';
 import { AuthPage } from './pages/AuthPage';
+import { EquipmentScanPage } from './pages/EquipmentScanPage';
 import { GamesPage } from './pages/GamesPage';
 import { GroupDashboardPage } from './pages/GroupDashboardPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
+import { ImpostorPage } from './pages/ImpostorPage';
+import { ImpostorPrintPage } from './pages/ImpostorPrintPage';
 import { ParticipantsPage } from './pages/ParticipantsPage';
 import { PasswordPage } from './pages/PasswordPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -31,7 +34,14 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   if (!user) {
     const invite = new URLSearchParams(location.search).get('invite');
-    return <Navigate to={invite ? `/login?invite=${encodeURIComponent(invite)}` : '/login'} replace />;
+    if (invite) {
+      return <Navigate to={`/login?invite=${encodeURIComponent(invite)}`} replace />;
+    }
+    const nextPath = `${location.pathname}${location.search}`;
+    if (location.pathname.startsWith('/equipamento/')) {
+      return <Navigate to={`/login?next=${encodeURIComponent(nextPath)}`} replace />;
+    }
+    return <Navigate to="/login" replace />;
   }
 
   return <>{children}</>;
@@ -50,7 +60,12 @@ function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
   }
 
   if (user) {
-    const invite = new URLSearchParams(location.search).get('invite');
+    const params = new URLSearchParams(location.search);
+    const invite = params.get('invite');
+    const next = params.get('next');
+    if (next && next.startsWith('/')) {
+      return <Navigate to={next} replace />;
+    }
     return <Navigate to={invite ? `/?invite=${encodeURIComponent(invite)}` : '/'} replace />;
   }
 
@@ -94,6 +109,16 @@ export function AppRoutes() {
         }
       />
 
+      {/* Permanent Equipment QR Code Landing Route (Impostor) */}
+      <Route
+        path="/equipamento/:code"
+        element={
+          <ProtectedRoute>
+            <EquipmentScanPage />
+          </ProtectedRoute>
+        }
+      />
+
       {/* Dedicated TV Experience (no admin menus) */}
       <Route
         path="/tv/:groupId"
@@ -126,6 +151,8 @@ export function AppRoutes() {
         <Route path="queue" element={<QueuePage />} />
         <Route path="games" element={<GamesPage />} />
         <Route path="games/password" element={<PasswordPage />} />
+        <Route path="games/impostor" element={<ImpostorPage />} />
+        <Route path="games/impostor/print" element={<ImpostorPrintPage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="participants" element={<ParticipantsPage />} />
         <Route path="admin" element={<AdminPage />} />

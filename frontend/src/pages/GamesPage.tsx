@@ -12,7 +12,9 @@ import {
   Palette,
   Pencil,
   Play,
+  Printer,
   Send,
+  Shield,
   SkipForward,
   Sparkles,
   Trophy,
@@ -415,6 +417,71 @@ export function GamesPage() {
               <p className="font-bold text-white">3. Placar transparente</p>
               <p className="text-zinc-400">
                 Qualquer participante do grupo pode reverter uma marcação incorreta em tempo real.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* ================= IMPOSTOR CARD ================= */}
+        <section className="rounded-3xl border border-rose-500/25 bg-[#14141F] overflow-hidden shadow-2xl shadow-black/40">
+          <div className="relative bg-gradient-to-r from-[#881337] via-[#BE123C] to-[#E11D48] px-6 py-7 overflow-hidden">
+            <div className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-amber-300/20 blur-2xl" />
+            <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="h-16 w-16 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center shadow-lg shrink-0">
+                  <Shield className="h-8 w-8 text-amber-300" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-display text-2xl font-extrabold text-white">Impostor</h3>
+                    <span className="rounded-full bg-emerald-400/25 border border-emerald-300/40 px-2.5 py-0.5 text-[11px] font-bold text-emerald-100">
+                      Disponível
+                    </span>
+                  </div>
+                  <p className="text-sm text-rose-100/90 mt-1">
+                    Dedução social presencial com palavras secretas, sabotagens e QR Codes físicos.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {isAdmin && (
+                  <Link
+                    to={`/groups/${group.id}/games/impostor/print`}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-white/30 bg-black/25 hover:bg-black/40 px-4 py-3 text-xs font-extrabold text-white transition-colors"
+                  >
+                    <Printer className="h-4 w-4" />
+                    Etiquetas NIIMBOT
+                  </Link>
+                )}
+                <Link
+                  to={`/groups/${group.id}/games/impostor`}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white hover:bg-rose-50 px-6 py-3.5 text-sm font-extrabold text-[#9F1239] shadow-xl transition-colors"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  Jogar Impostor
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-6 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-zinc-300">
+            <div className="rounded-2xl border border-white/[0.07] bg-[#10101A] p-4 space-y-1">
+              <p className="font-bold text-white">1. Papéis e palavras secretas</p>
+              <p className="text-zinc-400">
+                Tripulantes e Impostores recebem palavras individuais; impostores podem infectar palavras inocentes.
+              </p>
+            </div>
+            <div className="rounded-2xl border border-white/[0.07] bg-[#10101A] p-4 space-y-1">
+              <p className="font-bold text-white">2. Equipamentos físicos via QR</p>
+              <p className="text-zinc-400">
+                Escaneie etiquetas 50×30mm impressas na NIIMBOT B1 para reparar falhas ou programar sabotagens.
+              </p>
+            </div>
+            <div className="rounded-2xl border border-white/[0.07] bg-[#10101A] p-4 space-y-1">
+              <p className="font-bold text-white">3. Reuniões e votação secreta</p>
+              <p className="text-zinc-400">
+                Anúncios ao vivo na TV sem revelar o dono da palavra, mantendo a música tocando o tempo todo.
               </p>
             </div>
           </div>

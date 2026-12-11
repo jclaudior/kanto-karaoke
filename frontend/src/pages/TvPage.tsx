@@ -15,13 +15,17 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { api, ApiError } from '../api/client';
+import { impostorApi } from '../api/impostorClient';
 import { BrandLogo } from '../components/BrandLogo';
 import { EqualizerBars } from '../components/EqualizerBars';
 import { TvGarticStage } from '../components/TvGarticStage';
+import { TvImpostorStage } from '../components/TvImpostorStage';
 import { TvPasswordStage } from '../components/TvPasswordStage';
 import { useGarticRealtime } from '../hooks/useGarticRealtime';
 import { useGroupRealtime } from '../hooks/useGroupRealtime';
+import { useImpostorRealtime } from '../hooks/useImpostorRealtime';
 import { usePasswordRealtime } from '../hooks/usePasswordRealtime';
+import type { ImpostorPublicGameState, ImpostorRealtimeEvent } from '../types/impostor';
 import type {
   GarticRealtimeEvent,
   GarticState,
@@ -99,6 +103,8 @@ export function TvPage() {
   const [garticState, setGarticState] = useState<GarticState | null>(null);
   const [passwordState, setPasswordState] = useState<PasswordPublicState | null>(null);
   const [passwordOverlayDismissedMatchId, setPasswordOverlayDismissedMatchId] = useState<number | null>(null);
+  const [impostorState, setImpostorState] = useState<ImpostorPublicGameState | null>(null);
+  const [impostorDismissedGameId, setImpostorDismissedGameId] = useState<number | null>(null);
   const [tvControl, setTvControl] = useState<TvControlState>({ paused: false, showGamesOnTv: true });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -225,6 +231,41 @@ export function TvPage() {
     onEvent: handlePasswordEvent,
     onReconnected: () => {
       loadPasswordState().catch(() => {});
+    },
+  });
+
+  const loadImpostorState = useCallback(async () => {
+    if (!groupId || Number.isNaN(groupId)) return;
+    try {
+      const imp = await impostorApi.getCurrent(groupId);
+      if (imp && imp.status !== 'FINALIZADA' && imp.status !== 'CANCELADA') {
+        setImpostorState(imp);
+      } else {
+        setImpostorState(null);
+      }
+    } catch {
+      // ignore — never affect TV music playback
+    }
+  }, [groupId]);
+
+  useEffect(() => {
+    loadImpostorState();
+  }, [loadImpostorState]);
+
+  const handleImpostorEvent = useCallback((event: ImpostorRealtimeEvent) => {
+    if (event.state) {
+      setImpostorState(event.state);
+      if (event.type === 'IMPOSTOR_GAME_CREATED' || event.type === 'IMPOSTOR_GAME_STARTED') {
+        setImpostorDismissedGameId(null);
+      }
+    }
+  }, []);
+
+  useImpostorRealtime({
+    groupId: group ? group.id : null,
+    onEvent: handleImpostorEvent,
+    onReconnected: () => {
+      loadImpostorState().catch(() => {});
     },
   });
 
@@ -1134,6 +1175,22 @@ export function TvPage() {
             currentSong={currentSong}
             shareUrl={shareUrl}
             onDismiss={() => setPasswordOverlayDismissedMatchId(passwordState.matchId)}
+          />
+        )}
+
+      {/* Native KANTO Impostor TV Overlay (public announcements/timers/equipments only, zero secret words/roles leaked!) */}
+      {tvControl.showGamesOnTv &&
+        (!garticState || garticState.status === 'IDLE') &&
+        (!passwordState || passwordOverlayDismissedMatchId === passwordState.matchId) &&
+        impostorState &&
+        impostorState.status !== 'CANCELADA' &&
+        impostorDismissedGameId !== impostorState.gameId && (
+          <TvImpostorStage
+            group={group}
+            game={impostorState}
+            currentSong={currentSong}
+            shareUrl={shareUrl}
+            onDismiss={() => setImpostorDismissedGameId(impostorState.gameId)}
           />
         )}
     </div>
