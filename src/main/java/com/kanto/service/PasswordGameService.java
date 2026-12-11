@@ -2,6 +2,7 @@ package com.kanto.service;
 
 import com.kanto.domain.*;
 import com.kanto.dto.PasswordDtos.*;
+import com.kanto.dto.RealtimeEvent;
 import com.kanto.exception.ApiException;
 import com.kanto.repository.*;
 import com.kanto.security.GroupAuthorizationService;
@@ -10,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -18,6 +20,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class PasswordGameService {
+
+    private static final int MAX_LOBBY_PLAYERS = 4;
 
     private final PasswordMatchRepository matchRepository;
     private final PasswordTeamRepository teamRepository;
@@ -31,6 +35,7 @@ public class PasswordGameService {
     private final PasswordCardCatalog cardCatalog;
     private final AuditLogService auditLogService;
     private final RealtimeEventService realtimeEventService;
+    private final ConcurrentHashMap<Long, PasswordLobbySession> lobbies = new ConcurrentHashMap<>();
 
     public PasswordGameService(
             PasswordMatchRepository matchRepository,
@@ -71,6 +76,188 @@ public class PasswordGameService {
             return null;
         }
         return buildPublicState(match);
+    }
+
+    public PasswordLobbyView getLobby(Long groupId, Long userId) {
+        authorizationService.requireMembership(groupId, userId);
+        PasswordLobbySession lobby = lobbies.get(groupId);
+        if (lobby == null) {
+            return emptyLobbyView(groupId);
+        }
+        synchronized (lobby) {
+            return lobby.toView();
+        }
+    }
+
+    public PasswordLobbyView openLobby(Long groupId, Long userId, OpenPasswordLobbyRequest request) {
+        GroupMember actor = authorizationService.requireMembership(groupId, userId);
+        if (matchRepository.findFirstByGroupIdAndStatusOrderByCreatedAtDesc(groupId, PasswordMatchStatus.IN_PROGRESS).isPresent()) {
+            throw ApiException.conflict(
+                    "PASSWORD_MATCH_IN_PROGRESS",
+                    "Já existe uma partida de Password em andamento neste grupo.",
+                    null
+            );
+        }
+
+        PasswordLobbySession lobby = lobbies.computeIfAbsent(groupId, PasswordLobbySession::new);
+        PasswordLobbyView view;
+        synchronized (lobby) {
+            String t1 = (request != null && request.team1Name() != null && !request.team1Name().isBlank())
+                    ? request.team1Name().trim() : "Dupla 1";
+            String t2 = (request != null && request.team2Name() != null && !request.team2Name().isBlank())
+                    ? request.team2Name().trim() : "Dupla 2";
+            int cards = (request != null && request.cardsPerTeam() != null)
+                    ? Math.clamp(request.cardsPerTeam(), 1, 20) : 3;
+            int starting = (request != null && request.startingTeamNumber() != null)
+                    ? (request.startingTeamNumber() == 2 ? 2 : 1) : 1;
+
+            lobby.open(actor.getUser().getId(), actor.getUser().getDisplayName(), t1, t2, cards, starting);
+            view = lobby.toView();
+        }
+
+        publishLobbyUpdate(groupId, actor.getUser().getDisplayName(),
+                actor.getUser().getDisplayName() + " abriu uma sala de Password!", view);
+        publishLobbyAnnouncement(groupId, actor.getUser().getDisplayName(), view);
+        return view;
+    }
+
+    public PasswordLobbyView joinLobby(Long groupId, Long userId, JoinPasswordLobbyRequest request) {
+        GroupMember actor = authorizationService.requireMembership(groupId, userId);
+        PasswordLobbySession lobby = lobbies.get(groupId);
+        if (lobby == null) {
+            throw ApiException.badRequest("PASSWORD_LOBBY_CLOSED", "Nenhuma sala de Password aberta no momento. Abra uma nova sala!");
+        }
+
+        PasswordLobbyView view;
+        synchronized (lobby) {
+            if (!lobby.open) {
+                throw ApiException.badRequest("PASSWORD_LOBBY_CLOSED", "Nenhuma sala de Password aberta no momento.");
+            }
+            Integer preferred = request != null ? request.preferredTeamNumber() : null;
+            LobbyPlayer existing = lobby.players.get(userId);
+
+            if (existing != null) {
+                // Allow switching team if preferred team has an open slot
+                if (preferred != null && preferred != existing.teamNumber) {
+                    long targetCount = lobby.countTeam(preferred);
+                    if (targetCount >= 2) {
+                        throw ApiException.conflict(
+                                "PASSWORD_TEAM_FULL",
+                                "A " + (preferred == 1 ? lobby.team1Name : lobby.team2Name) + " já está completa (2/2).",
+                                null
+                        );
+                    }
+                    existing.teamNumber = preferred;
+                }
+            } else {
+                if (lobby.players.size() >= MAX_LOBBY_PLAYERS) {
+                    throw ApiException.conflict(
+                            "PASSWORD_LOBBY_FULL",
+                            "A sala já fechou! Todos os 4 participantes (2 duplas) já entraram.",
+                            null
+                    );
+                }
+                int assignedTeam;
+                if (preferred != null && lobby.countTeam(preferred) < 2) {
+                    assignedTeam = preferred;
+                } else {
+                    assignedTeam = lobby.countTeam(1) < 2 ? 1 : 2;
+                }
+                lobby.players.put(userId, new LobbyPlayer(userId, actor.getUser().getDisplayName(), assignedTeam));
+            }
+            view = lobby.toView();
+        }
+
+        publishLobbyUpdate(groupId, actor.getUser().getDisplayName(),
+                actor.getUser().getDisplayName() + " entrou na sala de Password (" + view.players().size() + "/4).", view);
+        publishLobbyAnnouncement(groupId, actor.getUser().getDisplayName(), view);
+        return view;
+    }
+
+    public PasswordLobbyView leaveLobby(Long groupId, Long userId) {
+        GroupMember actor = authorizationService.requireMembership(groupId, userId);
+        PasswordLobbySession lobby = lobbies.get(groupId);
+        if (lobby == null) {
+            return emptyLobbyView(groupId);
+        }
+
+        PasswordLobbyView view;
+        boolean closed = false;
+        synchronized (lobby) {
+            lobby.players.remove(userId);
+            if (lobby.players.isEmpty()) {
+                lobby.open = false;
+                closed = true;
+            } else if (Objects.equals(lobby.hostUserId, userId)) {
+                LobbyPlayer nextHost = lobby.players.values().iterator().next();
+                lobby.hostUserId = nextHost.userId;
+                lobby.hostDisplayName = nextHost.displayName;
+            }
+            view = lobby.toView();
+        }
+        if (closed) {
+            lobbies.remove(groupId);
+        }
+
+        publishLobbyUpdate(groupId, actor.getUser().getDisplayName(),
+                actor.getUser().getDisplayName() + " saiu da sala de Password.", view);
+        publishLobbyAnnouncement(groupId, actor.getUser().getDisplayName(), view);
+        return view;
+    }
+
+    public PasswordLobbyView cancelLobby(Long groupId, Long userId) {
+        GroupMember actor = authorizationService.requireMembership(groupId, userId);
+        PasswordLobbySession lobby = lobbies.remove(groupId);
+        if (lobby != null) {
+            boolean allowed = Objects.equals(lobby.hostUserId, userId) || actor.getRole() == GroupRole.ADMIN;
+            if (!allowed) {
+                lobbies.put(groupId, lobby);
+                throw ApiException.forbidden("Apenas quem abriu a sala ou um administrador pode cancelá-la.");
+            }
+        }
+        PasswordLobbyView empty = emptyLobbyView(groupId);
+        publishLobbyUpdate(groupId, actor.getUser().getDisplayName(),
+                actor.getUser().getDisplayName() + " cancelou a sala de Password.", empty);
+        publishLobbyAnnouncement(groupId, actor.getUser().getDisplayName(), empty);
+        return empty;
+    }
+
+    @Transactional
+    public PasswordPublicStateResponse startMatchFromLobby(Long groupId, Long userId) {
+        GroupMember actor = authorizationService.requireMembership(groupId, userId);
+        PasswordLobbySession lobby = lobbies.get(groupId);
+        if (lobby == null || !lobby.open) {
+            throw ApiException.badRequest("PASSWORD_LOBBY_CLOSED", "Abra uma sala de Password antes de iniciar.");
+        }
+
+        CreatePasswordMatchRequest createRequest;
+        synchronized (lobby) {
+            boolean allowed = Objects.equals(lobby.hostUserId, userId) || actor.getRole() == GroupRole.ADMIN;
+            if (!allowed) {
+                throw ApiException.forbidden("Apenas quem abriu a sala ou um administrador pode iniciar a partida.");
+            }
+            List<Long> t1 = lobby.players.values().stream().filter(p -> p.teamNumber == 1).map(p -> p.userId).toList();
+            List<Long> t2 = lobby.players.values().stream().filter(p -> p.teamNumber == 2).map(p -> p.userId).toList();
+            if (t1.size() != 2 || t2.size() != 2) {
+                throw ApiException.badRequest(
+                        "PASSWORD_LOBBY_INCOMPLETE",
+                        "Aguarde os 4 participantes entrarem (2 em cada dupla) para iniciar a partida."
+                );
+            }
+            createRequest = new CreatePasswordMatchRequest(
+                    lobby.team1Name,
+                    t1,
+                    lobby.team2Name,
+                    t2,
+                    lobby.cardsPerTeam,
+                    lobby.startingTeamNumber
+            );
+        }
+
+        PasswordPublicStateResponse started = createMatch(groupId, userId, createRequest);
+        lobbies.remove(groupId);
+        publishLobbyAnnouncement(groupId, actor.getUser().getDisplayName(), emptyLobbyView(groupId));
+        return started;
     }
 
     @Transactional(readOnly = true)
@@ -871,5 +1058,97 @@ public class PasswordGameService {
                 groupId,
                 PasswordRealtimeEvent.of(type, groupId, matchId, actorName, message, state)
         );
+    }
+
+    private void publishLobbyUpdate(Long groupId, String actorName, String message, PasswordLobbyView lobby) {
+        realtimeEventService.publishPasswordEventAfterCommit(
+                groupId,
+                PasswordRealtimeEvent.ofLobby("PASSWORD_LOBBY_UPDATED", groupId, actorName, message, lobby)
+        );
+    }
+
+    private void publishLobbyAnnouncement(Long groupId, String actorName, PasswordLobbyView lobby) {
+        boolean showInvite = lobby.open() && !lobby.full();
+        GameLobbyAnnouncement announcement = new GameLobbyAnnouncement(
+                "PASSWORD",
+                showInvite,
+                lobby.hostDisplayName(),
+                lobby.players().size(),
+                MAX_LOBBY_PLAYERS,
+                showInvite
+                        ? lobby.hostDisplayName() + " abriu uma sala de Password (" + lobby.players().size() + "/4 jogadores)"
+                        : ""
+        );
+        realtimeEventService.publishAfterCommit(
+                groupId,
+                RealtimeEvent.of("GAME_LOBBY_ANNOUNCEMENT", groupId, 0L, actorName, announcement.message(), announcement)
+        );
+    }
+
+    private PasswordLobbyView emptyLobbyView(Long groupId) {
+        return new PasswordLobbyView(groupId, false, false, null, null, "Dupla 1", "Dupla 2", 3, 1, MAX_LOBBY_PLAYERS, List.of());
+    }
+
+    private static final class LobbyPlayer {
+        final Long userId;
+        final String displayName;
+        int teamNumber;
+
+        LobbyPlayer(Long userId, String displayName, int teamNumber) {
+            this.userId = userId;
+            this.displayName = displayName;
+            this.teamNumber = teamNumber;
+        }
+    }
+
+    private static final class PasswordLobbySession {
+        final Long groupId;
+        boolean open = false;
+        Long hostUserId;
+        String hostDisplayName;
+        String team1Name = "Dupla 1";
+        String team2Name = "Dupla 2";
+        int cardsPerTeam = 3;
+        int startingTeamNumber = 1;
+        final LinkedHashMap<Long, LobbyPlayer> players = new LinkedHashMap<>();
+
+        PasswordLobbySession(Long groupId) {
+            this.groupId = groupId;
+        }
+
+        void open(Long hostId, String hostName, String t1, String t2, int cards, int starting) {
+            this.open = true;
+            this.hostUserId = hostId;
+            this.hostDisplayName = hostName;
+            this.team1Name = t1;
+            this.team2Name = t2;
+            this.cardsPerTeam = cards;
+            this.startingTeamNumber = starting;
+            this.players.clear();
+            this.players.put(hostId, new LobbyPlayer(hostId, hostName, 1));
+        }
+
+        long countTeam(int teamNumber) {
+            return players.values().stream().filter(p -> p.teamNumber == teamNumber).count();
+        }
+
+        PasswordLobbyView toView() {
+            List<PasswordLobbyPlayerView> list = players.values().stream()
+                    .map(p -> new PasswordLobbyPlayerView(p.userId, p.displayName, p.teamNumber, Objects.equals(p.userId, hostUserId)))
+                    .toList();
+            return new PasswordLobbyView(
+                    groupId,
+                    open,
+                    open && players.size() >= MAX_LOBBY_PLAYERS,
+                    hostUserId,
+                    hostDisplayName,
+                    team1Name,
+                    team2Name,
+                    cardsPerTeam,
+                    startingTeamNumber,
+                    MAX_LOBBY_PLAYERS,
+                    list
+            );
+        }
     }
 }

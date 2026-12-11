@@ -40,6 +40,57 @@ public class PasswordController {
         return passwordGameService.getMatchById(groupId, matchId, principal.getId());
     }
 
+    @GetMapping("/lobby")
+    public PasswordLobbyView getLobby(
+            @AuthenticationPrincipal KantoUserPrincipal principal,
+            @PathVariable Long groupId
+    ) {
+        return passwordGameService.getLobby(groupId, principal.getId());
+    }
+
+    @PostMapping("/lobby/open")
+    public PasswordLobbyView openLobby(
+            @AuthenticationPrincipal KantoUserPrincipal principal,
+            @PathVariable Long groupId,
+            @RequestBody(required = false) @Valid OpenPasswordLobbyRequest request
+    ) {
+        return passwordGameService.openLobby(groupId, principal.getId(), request);
+    }
+
+    @PostMapping("/lobby/join")
+    public PasswordLobbyView joinLobby(
+            @AuthenticationPrincipal KantoUserPrincipal principal,
+            @PathVariable Long groupId,
+            @RequestBody(required = false) @Valid JoinPasswordLobbyRequest request
+    ) {
+        return passwordGameService.joinLobby(groupId, principal.getId(), request);
+    }
+
+    @PostMapping("/lobby/leave")
+    public PasswordLobbyView leaveLobby(
+            @AuthenticationPrincipal KantoUserPrincipal principal,
+            @PathVariable Long groupId
+    ) {
+        return passwordGameService.leaveLobby(groupId, principal.getId());
+    }
+
+    @PostMapping("/lobby/cancel")
+    public PasswordLobbyView cancelLobby(
+            @AuthenticationPrincipal KantoUserPrincipal principal,
+            @PathVariable Long groupId
+    ) {
+        return passwordGameService.cancelLobby(groupId, principal.getId());
+    }
+
+    @PostMapping("/lobby/start")
+    public ResponseEntity<PasswordPublicStateResponse> startFromLobby(
+            @AuthenticationPrincipal KantoUserPrincipal principal,
+            @PathVariable Long groupId
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(passwordGameService.startMatchFromLobby(groupId, principal.getId()));
+    }
+
     @PostMapping("/matches")
     public ResponseEntity<PasswordPublicStateResponse> createMatch(
             @AuthenticationPrincipal KantoUserPrincipal principal,

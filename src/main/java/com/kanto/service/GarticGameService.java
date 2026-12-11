@@ -3,6 +3,8 @@ package com.kanto.service;
 import com.kanto.domain.GroupMember;
 import com.kanto.domain.GroupRole;
 import com.kanto.dto.GarticDtos.*;
+import com.kanto.dto.PasswordDtos.GameLobbyAnnouncement;
+import com.kanto.dto.RealtimeEvent;
 import com.kanto.exception.ApiException;
 import com.kanto.security.GroupAuthorizationService;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -73,6 +75,7 @@ public class GarticGameService {
             userView = session.toViewFor(userId);
         }
         realtimeEventService.publishGarticEvent(groupId, GarticRealtimeEvent.stateUpdated(groupId, publicView));
+        publishGarticLobbyAnnouncement(groupId, displayName, publicView);
         return userView;
     }
 
@@ -160,6 +163,7 @@ public class GarticGameService {
         }
 
         realtimeEventService.publishGarticEvent(groupId, GarticRealtimeEvent.stateUpdated(groupId, publicView));
+        publishGarticLobbyAnnouncement(groupId, member.getUser().getDisplayName(), publicView);
         return userView;
     }
 
@@ -406,7 +410,31 @@ public class GarticGameService {
         }
         sessions.remove(groupId);
         realtimeEventService.publishGarticEvent(groupId, GarticRealtimeEvent.stateUpdated(groupId, publicView));
+        publishGarticLobbyAnnouncement(groupId, member.getUser().getDisplayName(), publicView);
         return publicView;
+    }
+
+    private void publishGarticLobbyAnnouncement(Long groupId, String actorName, GarticStateView state) {
+        boolean showInvite = state.status() == GarticStatus.LOBBY && !state.players().isEmpty();
+        String hostName = state.players().stream()
+                .filter(GarticPlayerView::isHost)
+                .map(GarticPlayerView::displayName)
+                .findFirst()
+                .orElse(actorName);
+        GameLobbyAnnouncement announcement = new GameLobbyAnnouncement(
+                "GARTIC",
+                showInvite,
+                hostName,
+                state.players().size(),
+                null,
+                showInvite
+                        ? hostName + " abriu uma sala de Gartic (" + state.players().size() + " jogador" + (state.players().size() == 1 ? "" : "es") + ")"
+                        : ""
+        );
+        realtimeEventService.publishAfterCommit(
+                groupId,
+                RealtimeEvent.of("GAME_LOBBY_ANNOUNCEMENT", groupId, 0L, actorName, announcement.message(), announcement)
+        );
     }
 
     @Scheduled(fixedRate = 1000)

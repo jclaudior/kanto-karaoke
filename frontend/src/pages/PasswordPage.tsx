@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -6,12 +6,14 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  Crown,
   Eye,
   EyeOff,
   History,
   KeyRound,
   Loader2,
   Lock,
+  LogOut,
   Play,
   RotateCcw,
   ShieldAlert,
@@ -19,6 +21,7 @@ import {
   Sparkles,
   Trophy,
   Tv,
+  UserPlus,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -28,6 +31,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { usePasswordRealtime } from '../hooks/usePasswordRealtime';
 import type {
+  PasswordLobby,
   PasswordPublicState,
   PasswordRealtimeEvent,
   PasswordScoreEventView,
@@ -36,23 +40,20 @@ import type {
 import { formatDateTime } from '../utils/format';
 
 export function PasswordPage() {
-  const { group, members, refreshMembers, tvControl, toggleShowGamesOnTv } = useGroupContext();
+  const { group, tvControl, toggleShowGamesOnTv } = useGroupContext();
   const { user } = useAuth();
   const { notify } = useToast();
   const isAdmin = group.myRole === 'ADMIN';
 
   const [match, setMatch] = useState<PasswordPublicState | null>(null);
+  const [lobby, setLobby] = useState<PasswordLobby | null>(null);
   const [secretCard, setSecretCard] = useState<PasswordSecretCard | null>(null);
   const [loading, setLoading] = useState(true);
   const [showSetup, setShowSetup] = useState(false);
 
-  // Setup form state (Tela 1)
+  // Lobby config state (Tela 1)
   const [team1Name, setTeam1Name] = useState('Dupla 1');
   const [team2Name, setTeam2Name] = useState('Dupla 2');
-  const [team1P1, setTeam1P1] = useState<string>('');
-  const [team1P2, setTeam1P2] = useState<string>('');
-  const [team2P1, setTeam2P1] = useState<string>('');
-  const [team2P2, setTeam2P2] = useState<string>('');
   const [cardsPerTeam, setCardsPerTeam] = useState<number>(3);
   const [startingTeamNumber, setStartingTeamNumber] = useState<1 | 2>(1);
 
@@ -89,9 +90,13 @@ export function PasswordPage() {
 
   const loadMatch = useCallback(async () => {
     try {
-      const current = await api.password.getCurrent(group.id);
+      const [current, currentLobby] = await Promise.all([
+        api.password.getCurrent(group.id),
+        api.password.getLobby(group.id).catch(() => null),
+      ]);
       setMatch(current);
-      if (!current) {
+      setLobby(currentLobby);
+      if (!current || (current.status === 'FINISHED' && currentLobby?.open)) {
         setShowSetup(true);
       }
       await loadSecretCardIfAuthorized(current);
@@ -104,25 +109,22 @@ export function PasswordPage() {
 
   useEffect(() => {
     setLoading(true);
-    refreshMembers().catch(() => {});
     loadMatch();
-  }, [loadMatch, refreshMembers]);
-
-  // Pre-fill 4 distinct group members when opening setup
-  useEffect(() => {
-    if (members.length >= 4 && !team1P1 && !team1P2 && !team2P1 && !team2P2) {
-      setTeam1P1(String(members[0].userId));
-      setTeam1P2(String(members[1].userId));
-      setTeam2P1(String(members[2].userId));
-      setTeam2P2(String(members[3].userId));
-    }
-  }, [members, team1P1, team1P2, team2P1, team2P2]);
+  }, [loadMatch]);
 
   // Independent WebSocket channel (/topic/groups/{groupId}/password)
   const handlePasswordEvent = useCallback(
     (event: PasswordRealtimeEvent) => {
+      if (event.type === 'PASSWORD_LOBBY_UPDATED' && event.lobby) {
+        setLobby(event.lobby);
+        if (event.lobby.open) {
+          setShowSetup(true);
+        }
+        return;
+      }
       if (event.state) {
         setMatch(event.state);
+        setLobby(null);
         setShowSetup(false);
         loadSecretCardIfAuthorized(event.state).catch(() => {});
       }
@@ -138,46 +140,86 @@ export function PasswordPage() {
     },
   });
 
-  const selectedPlayerIds = useMemo(
-    () => [team1P1, team1P2, team2P1, team2P2].filter(Boolean),
-    [team1P1, team1P2, team2P1, team2P2]
-  );
-
-  const hasDuplicatePlayers = useMemo(() => {
-    return new Set(selectedPlayerIds).size !== selectedPlayerIds.length;
-  }, [selectedPlayerIds]);
-
-  const canStartSetup =
-    members.length >= 4 &&
-    selectedPlayerIds.length === 4 &&
-    !hasDuplicatePlayers &&
-    team1Name.trim().length > 0 &&
-    team2Name.trim().length > 0;
-
-  const handleCreateMatch = async (e: React.FormEvent) => {
+  const handleOpenLobby = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canStartSetup) {
-      notify('Selecione 4 participantes diferentes do grupo (2 por dupla).', 'error');
-      return;
-    }
     setCreating(true);
     try {
-      const created = await api.password.createMatch(group.id, {
-        team1Name: team1Name.trim(),
-        team1PlayerIds: [Number(team1P1), Number(team1P2)],
-        team2Name: team2Name.trim(),
-        team2PlayerIds: [Number(team2P1), Number(team2P2)],
+      const opened = await api.password.openLobby(group.id, {
+        team1Name: team1Name.trim() || 'Dupla 1',
+        team2Name: team2Name.trim() || 'Dupla 2',
         cardsPerTeam,
         startingTeamNumber,
       });
-      setMatch(created);
-      setSecretCard(null);
-      setShowSetup(false);
-      notify('Partida de Password criada! Boa sorte às duplas!', 'success');
+      setLobby(opened);
+      setShowSetup(true);
+      notify('Sala de Password aberta! Aguardando os 4 participantes entrarem.', 'success');
     } catch (err) {
-      notify(err instanceof ApiError ? err.message : 'Não foi possível criar a partida.', 'error');
+      notify(err instanceof ApiError ? err.message : 'Não foi possível abrir a sala.', 'error');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleJoinLobby = async (preferredTeam?: 1 | 2) => {
+    setActing(true);
+    try {
+      const updated = await api.password.joinLobby(group.id, preferredTeam);
+      setLobby(updated);
+      notify(
+        updated.full
+          ? 'Você entrou! Sala completa (4/4) — prontos para começar!'
+          : `Você entrou na sala (${updated.players.length}/4)!`,
+        'success'
+      );
+    } catch (err) {
+      notify(
+        err instanceof ApiError ? err.message : 'Não foi possível entrar na sala.',
+        err instanceof ApiError && err.code === 'PASSWORD_LOBBY_FULL' ? 'info' : 'error'
+      );
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleLeaveLobby = async () => {
+    setActing(true);
+    try {
+      const updated = await api.password.leaveLobby(group.id);
+      setLobby(updated);
+      notify('Você saiu da sala de espera.', 'info');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Erro ao sair da sala.', 'error');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleCancelLobby = async () => {
+    setActing(true);
+    try {
+      const updated = await api.password.cancelLobby(group.id);
+      setLobby(updated);
+      notify('Sala de espera cancelada.', 'info');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Erro ao cancelar sala.', 'error');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleStartFromLobby = async () => {
+    setActing(true);
+    try {
+      const started = await api.password.startFromLobby(group.id);
+      setMatch(started);
+      setLobby(null);
+      setSecretCard(null);
+      setShowSetup(false);
+      notify('Partida de Password iniciada! Boa sorte às duplas!', 'success');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Não foi possível iniciar a partida.', 'error');
+    } finally {
+      setActing(false);
     }
   };
 
@@ -379,46 +421,214 @@ export function PasswordPage() {
           <p className="text-sm">Carregando Password...</p>
         </div>
       ) : !match || showSetup ? (
-        /* ================= TELA 1 — SELEÇÃO DAS DUPLAS ================= */
-        <form
-          onSubmit={handleCreateMatch}
-          className="rounded-3xl border border-white/[0.09] bg-[#14141F] p-5 sm:p-7 space-y-6"
-        >
-          <div className="space-y-1">
-            <h3 className="font-display text-xl font-extrabold text-white">
-              Configurar partida de duas duplas
-            </h3>
-            <p className="text-sm text-zinc-400">
-              Escolha 4 participantes do grupo (2 em cada dupla). Cada carta traz 4 palavras secretas que valem 1 ponto cada.
-            </p>
-          </div>
+        lobby && lobby.open ? (
+          /* ================= SALA DE ESPERA DO PASSWORD (4 VAGAS / 2 DUPLAS) ================= */
+          (() => {
+            const myLobbyPlayer = lobby.players.find((p) => p.userId === user?.id) ?? null;
+            const isLobbyHost = Boolean(user && lobby.hostUserId === user.id);
+            const canManageLobby = isLobbyHost || isAdmin;
+            const t1Players = lobby.players.filter((p) => p.teamNumber === 1);
+            const t2Players = lobby.players.filter((p) => p.teamNumber === 2);
 
-          {members.length < 4 && (
-            <div
-              role="alert"
-              className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 flex items-start gap-3 text-sm text-amber-200"
-            >
-              <AlertTriangle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-bold">São necessários pelo menos 4 participantes no grupo.</p>
-                <p className="text-xs text-amber-200/80 mt-0.5">
-                  Atualmente o grupo possui {members.length} participante(s). Compartilhe o código{' '}
-                  <strong className="font-mono text-white">#{group.inviteCode}</strong> para mais pessoas entrarem!
-                </p>
-              </div>
+            return (
+              <section className="rounded-3xl border border-violet-500/30 bg-[#141422] p-5 sm:p-7 space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold ${
+                          lobby.full
+                            ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                            : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                        }`}
+                      >
+                        <Users className="h-3.5 w-3.5" />
+                        {lobby.full
+                          ? 'Sala fechada (4/4 participantes)'
+                          : `Sala aberta — ${lobby.players.length}/4 participantes`}
+                      </span>
+                      <span className="text-xs text-zinc-400">
+                        {lobby.cardsPerTeam} carta(s) por dupla
+                      </span>
+                    </div>
+                    <h3 className="font-display text-2xl font-extrabold text-white mt-2">
+                      {lobby.full
+                        ? 'Duplas completas! Prontos para começar'
+                        : 'Aguardando os 4 participantes entrarem...'}
+                    </h3>
+                    <p className="text-sm text-zinc-400 mt-0.5">
+                      Aberta por <strong className="text-zinc-200">{lobby.hostDisplayName}</strong> •
+                      Assim que os 4 jogadores entrarem (2 por dupla), a sala fecha automaticamente.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!myLobbyPlayer ? (
+                      lobby.full ? (
+                        <button
+                          type="button"
+                          onClick={() => handleJoinLobby()}
+                          className="inline-flex items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-200 cursor-pointer"
+                        >
+                          <Lock className="h-3.5 w-3.5" />
+                          Sala fechada (4/4)
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={acting}
+                          onClick={() => handleJoinLobby()}
+                          className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 px-5 py-3 text-sm font-extrabold text-black cursor-pointer"
+                        >
+                          <UserPlus className="h-4 w-4" />
+                          Entrar na sala
+                        </button>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={acting}
+                        onClick={handleLeaveLobby}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.1] px-4 py-2.5 text-xs font-semibold text-zinc-200 cursor-pointer"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Sair da sala
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {lobby.full && !myLobbyPlayer && (
+                  <div
+                    role="alert"
+                    className="rounded-2xl border border-amber-400/40 bg-amber-500/10 px-4 py-3.5 flex items-center gap-3 text-sm text-amber-200"
+                  >
+                    <Lock className="h-5 w-5 text-amber-400 shrink-0" />
+                    <span>
+                      <strong>A sala já fechou!</strong> Todos os 4 participantes (2 duplas) já
+                      entraram nesta partida. Você ainda poderá acompanhar o placar ao vivo e reverter
+                      pontos quando o jogo começar!
+                    </span>
+                  </div>
+                )}
+
+                {/* Two Teams Live Slots */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {[
+                    { num: 1 as const, name: lobby.team1Name, list: t1Players, tone: 'violet' },
+                    { num: 2 as const, name: lobby.team2Name, list: t2Players, tone: 'cyan' },
+                  ].map((team) => {
+                    const isViolet = team.tone === 'violet';
+                    const alreadyInThisTeam = myLobbyPlayer?.teamNumber === team.num;
+                    return (
+                      <div
+                        key={team.num}
+                        className={`rounded-2xl border p-4 space-y-3 ${
+                          isViolet
+                            ? 'border-violet-500/35 bg-violet-500/[0.07]'
+                            : 'border-cyan-500/35 bg-cyan-500/[0.07]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span
+                            className={`text-xs font-bold uppercase tracking-wider ${
+                              isViolet ? 'text-violet-300' : 'text-cyan-300'
+                            }`}
+                          >
+                            {team.name}
+                          </span>
+                          <span className="text-xs font-semibold text-zinc-400">
+                            {team.list.length}/2
+                          </span>
+                        </div>
+
+                        <div className="space-y-2">
+                          {[0, 1].map((slotIdx) => {
+                            const player = team.list[slotIdx];
+                            if (player) {
+                              return (
+                                <div
+                                  key={player.userId}
+                                  className="rounded-xl border border-white/[0.1] bg-[#0E0E18] px-3.5 py-2.5 flex items-center justify-between gap-2"
+                                >
+                                  <span className="inline-flex items-center gap-2 text-sm font-bold text-white">
+                                    {player.isHost && <Crown className="h-4 w-4 text-amber-300" />}
+                                    {player.displayName}
+                                  </span>
+                                  {player.userId === user?.id && (
+                                    <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                                      Você
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            }
+                            return (
+                              <button
+                                key={`empty-${team.num}-${slotIdx}`}
+                                type="button"
+                                disabled={acting || alreadyInThisTeam || (!myLobbyPlayer && lobby.full)}
+                                onClick={() => handleJoinLobby(team.num)}
+                                className="w-full rounded-xl border border-dashed border-white/[0.14] bg-white/[0.02] hover:bg-white/[0.06] disabled:opacity-50 px-3.5 py-2.5 text-left text-xs font-semibold text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                              >
+                                {alreadyInThisTeam
+                                  ? 'Aguardando parceiro(a)...'
+                                  : myLobbyPlayer
+                                    ? `Trocar para ${team.name}`
+                                    : `+ Entrar na ${team.name}`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Host / Admin controls */}
+                {canManageLobby && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.07]">
+                    <button
+                      type="button"
+                      disabled={acting}
+                      onClick={handleCancelLobby}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-4 py-2.5 text-xs font-semibold text-rose-300 cursor-pointer"
+                    >
+                      <XCircle className="h-4 w-4" />
+                      Cancelar sala
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!lobby.full || acting}
+                      onClick={handleStartFromLobby}
+                      className="inline-flex items-center gap-2 rounded-2xl bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-45 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-violet-600/25 transition-colors cursor-pointer"
+                    >
+                      {acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4 fill-current" />}
+                      {lobby.full ? 'Iniciar partida (4/4)' : `Aguardando jogadores (${lobby.players.length}/4)`}
+                    </button>
+                  </div>
+                )}
+              </section>
+            );
+          })()
+        ) : (
+          /* ================= ABRIR NOVA SALA DE PASSWORD ================= */
+          <form
+            onSubmit={handleOpenLobby}
+            className="rounded-3xl border border-white/[0.09] bg-[#14141F] p-5 sm:p-7 space-y-6"
+          >
+            <div className="space-y-1">
+              <h3 className="font-display text-xl font-extrabold text-white">
+                Abrir sala de Password (4 vagas)
+              </h3>
+              <p className="text-sm text-zinc-400">
+                Abra a sala e avise o grupo! Os participantes entram pelo próprio celular até completar as 2 duplas (4 jogadores).
+              </p>
             </div>
-          )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Dupla 1 */}
-            <div className="rounded-2xl border border-violet-500/30 bg-violet-500/[0.06] p-4 space-y-3.5">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-violet-300">
-                <Users className="h-4 w-4" />
-                Dupla 1
-              </div>
-
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="team1Name" className="block text-xs font-semibold text-zinc-300 mb-1">
+                <label htmlFor="team1Name" className="block text-xs font-semibold text-violet-300 mb-1.5">
                   Nome da Dupla 1
                 </label>
                 <input
@@ -433,55 +643,7 @@ export function PasswordPage() {
               </div>
 
               <div>
-                <label htmlFor="team1P1" className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Participante 1
-                </label>
-                <select
-                  id="team1P1"
-                  required
-                  value={team1P1}
-                  onChange={(e) => setTeam1P1(e.target.value)}
-                  className="w-full rounded-xl border border-white/[0.12] bg-[#0D0D16] px-3.5 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
-                >
-                  <option value="">Selecione...</option>
-                  {members.map((m) => (
-                    <option key={m.userId} value={m.userId}>
-                      {m.displayName} (@{m.username})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="team1P2" className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Participante 2
-                </label>
-                <select
-                  id="team1P2"
-                  required
-                  value={team1P2}
-                  onChange={(e) => setTeam1P2(e.target.value)}
-                  className="w-full rounded-xl border border-white/[0.12] bg-[#0D0D16] px-3.5 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
-                >
-                  <option value="">Selecione...</option>
-                  {members.map((m) => (
-                    <option key={m.userId} value={m.userId}>
-                      {m.displayName} (@{m.username})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Dupla 2 */}
-            <div className="rounded-2xl border border-cyan-500/30 bg-cyan-500/[0.06] p-4 space-y-3.5">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-cyan-300">
-                <Users className="h-4 w-4" />
-                Dupla 2
-              </div>
-
-              <div>
-                <label htmlFor="team2Name" className="block text-xs font-semibold text-zinc-300 mb-1">
+                <label htmlFor="team2Name" className="block text-xs font-semibold text-cyan-300 mb-1.5">
                   Nome da Dupla 2
                 </label>
                 <input
@@ -496,108 +658,59 @@ export function PasswordPage() {
               </div>
 
               <div>
-                <label htmlFor="team2P1" className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Participante 1
+                <label htmlFor="cardsPerTeam" className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                  Cartas por dupla (4 palavras cada)
                 </label>
                 <select
-                  id="team2P1"
-                  required
-                  value={team2P1}
-                  onChange={(e) => setTeam2P1(e.target.value)}
-                  className="w-full rounded-xl border border-white/[0.12] bg-[#0D0D16] px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                  id="cardsPerTeam"
+                  value={cardsPerTeam}
+                  onChange={(e) => setCardsPerTeam(Number(e.target.value))}
+                  className="w-full rounded-xl border border-white/[0.12] bg-[#0D0D16] px-3.5 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
                 >
-                  <option value="">Selecione...</option>
-                  {members.map((m) => (
-                    <option key={m.userId} value={m.userId}>
-                      {m.displayName} (@{m.username})
-                    </option>
-                  ))}
+                  <option value={2}>2 cartas por dupla (8 palavras)</option>
+                  <option value={3}>3 cartas por dupla (12 palavras — Padrão)</option>
+                  <option value={4}>4 cartas por dupla (16 palavras)</option>
+                  <option value={5}>5 cartas por dupla (20 palavras)</option>
                 </select>
               </div>
 
               <div>
-                <label htmlFor="team2P2" className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Participante 2
+                <label htmlFor="startingTeam" className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                  Qual dupla começa?
                 </label>
                 <select
-                  id="team2P2"
-                  required
-                  value={team2P2}
-                  onChange={(e) => setTeam2P2(e.target.value)}
-                  className="w-full rounded-xl border border-white/[0.12] bg-[#0D0D16] px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                  id="startingTeam"
+                  value={startingTeamNumber}
+                  onChange={(e) => setStartingTeamNumber(Number(e.target.value) as 1 | 2)}
+                  className="w-full rounded-xl border border-white/[0.12] bg-[#0D0D16] px-3.5 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
                 >
-                  <option value="">Selecione...</option>
-                  {members.map((m) => (
-                    <option key={m.userId} value={m.userId}>
-                      {m.displayName} (@{m.username})
-                    </option>
-                  ))}
+                  <option value={1}>{team1Name.trim() || 'Dupla 1'}</option>
+                  <option value={2}>{team2Name.trim() || 'Dupla 2'}</option>
                 </select>
               </div>
             </div>
-          </div>
 
-          {hasDuplicatePlayers && (
-            <p className="text-xs font-semibold text-rose-400">
-              Um mesmo participante não pode estar em duas posições ou nas duas duplas.
-            </p>
-          )}
-
-          {/* Match Config */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-            <div>
-              <label htmlFor="cardsPerTeam" className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                Cartas por dupla (4 palavras cada)
-              </label>
-              <select
-                id="cardsPerTeam"
-                value={cardsPerTeam}
-                onChange={(e) => setCardsPerTeam(Number(e.target.value))}
-                className="w-full rounded-xl border border-white/[0.12] bg-[#0D0D16] px-3.5 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
-              >
-                <option value={2}>2 cartas por dupla (8 palavras)</option>
-                <option value={3}>3 cartas por dupla (12 palavras — Padrão)</option>
-                <option value={4}>4 cartas por dupla (16 palavras)</option>
-                <option value={5}>5 cartas por dupla (20 palavras)</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="startingTeam" className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                Qual dupla começa?
-              </label>
-              <select
-                id="startingTeam"
-                value={startingTeamNumber}
-                onChange={(e) => setStartingTeamNumber(Number(e.target.value) as 1 | 2)}
-                className="w-full rounded-xl border border-white/[0.12] bg-[#0D0D16] px-3.5 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
-              >
-                <option value={1}>{team1Name.trim() || 'Dupla 1'}</option>
-                <option value={2}>{team2Name.trim() || 'Dupla 2'}</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-            {match && (
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+              {match && (
+                <button
+                  type="button"
+                  onClick={() => setShowSetup(false)}
+                  className="rounded-xl border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] px-4 py-2.5 text-sm font-semibold text-zinc-300 cursor-pointer"
+                >
+                  Voltar ao resultado anterior
+                </button>
+              )}
               <button
-                type="button"
-                onClick={() => setShowSetup(false)}
-                className="rounded-xl border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] px-4 py-2.5 text-sm font-semibold text-zinc-300 cursor-pointer"
+                type="submit"
+                disabled={creating}
+                className="inline-flex items-center gap-2 rounded-2xl bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-45 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-violet-600/25 transition-colors cursor-pointer"
               >
-                Voltar à partida
+                {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+                {creating ? 'Abrindo sala...' : 'Abrir sala e aguardar jogadores'}
               </button>
-            )}
-            <button
-              type="submit"
-              disabled={!canStartSetup || creating}
-              className="inline-flex items-center gap-2 rounded-2xl bg-[#7C3AED] hover:bg-[#6D28D9] disabled:opacity-45 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-violet-600/25 transition-colors cursor-pointer"
-            >
-              {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4 fill-current" />}
-              {creating ? 'Iniciando...' : 'Iniciar partida'}
-            </button>
-          </div>
-        </form>
+            </div>
+          </form>
+        )
       ) : (
         /* ================= MATCH ACTIVE / FINISHED ================= */
         <div className="space-y-6">

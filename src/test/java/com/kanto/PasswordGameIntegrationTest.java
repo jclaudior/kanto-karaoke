@@ -203,6 +203,56 @@ class PasswordGameIntegrationTest {
         assertThat(auditBody).contains("PASSWORD_CARD_COMPLETED");
     }
 
+    @Test
+    void passwordLobby_Accepts4Players_Rejects5thWithRoomClosed_AndStartsMatch() throws Exception {
+        RegisteredUser p1 = register("Ana", "lob_p1", "senha123");
+        RegisteredUser p2 = register("Bruno", "lob_p2", "senha123");
+        RegisteredUser p3 = register("Carla", "lob_p3", "senha123");
+        RegisteredUser p4 = register("Diego", "lob_p4", "senha123");
+        RegisteredUser p5 = register("Eduarda", "lob_p5", "senha123");
+
+        JsonNode group = createGroup(p1.session(), "Sala Lobby Password");
+        long groupId = group.get("id").asLong();
+        String invite = group.get("inviteCode").asText();
+        joinGroup(p2.session(), invite);
+        joinGroup(p3.session(), invite);
+        joinGroup(p4.session(), invite);
+        joinGroup(p5.session(), invite);
+
+        // Open lobby (p1 enters automatically)
+        mockMvc.perform(post("/api/groups/{id}/password/lobby/open", groupId)
+                        .session(p1.session())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("cardsPerTeam", 2))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.open").value(true))
+                .andExpect(jsonPath("$.full").value(false))
+                .andExpect(jsonPath("$.players.length()").value(1));
+
+        // 3 more join -> full (4/4)
+        mockMvc.perform(post("/api/groups/{id}/password/lobby/join", groupId).session(p2.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.players.length()").value(2));
+        mockMvc.perform(post("/api/groups/{id}/password/lobby/join", groupId).session(p3.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.players.length()").value(3));
+        mockMvc.perform(post("/api/groups/{id}/password/lobby/join", groupId).session(p4.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.players.length()").value(4))
+                .andExpect(jsonPath("$.full").value(true));
+
+        // 5th player gets 409 PASSWORD_LOBBY_FULL ("A sala já fechou!")
+        mockMvc.perform(post("/api/groups/{id}/password/lobby/join", groupId).session(p5.session()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PASSWORD_LOBBY_FULL"));
+
+        // Host starts match from lobby
+        mockMvc.perform(post("/api/groups/{id}/password/lobby/start", groupId).session(p1.session()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.teams.length()").value(2));
+    }
+
     private record RegisteredUser(long userId, MockHttpSession session) {}
 
     private RegisteredUser register(String displayName, String username, String password) throws Exception {

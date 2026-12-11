@@ -11,6 +11,7 @@ import type {
   GroupRole,
   GroupSettings,
   GroupSummary,
+  PasswordLobby,
   PasswordPublicState,
   PasswordSecretCard,
   QueueMode,
@@ -271,6 +272,26 @@ export const api = {
       request<PasswordPublicState | undefined>(`/api/groups/${groupId}/password/current`).then(
         (res) => res ?? null
       ),
+    getLobby: (groupId: number) => request<PasswordLobby>(`/api/groups/${groupId}/password/lobby`),
+    openLobby: (
+      groupId: number,
+      payload?: { team1Name?: string; team2Name?: string; cardsPerTeam?: number; startingTeamNumber?: 1 | 2 }
+    ) =>
+      request<PasswordLobby>(`/api/groups/${groupId}/password/lobby/open`, {
+        method: 'POST',
+        body: JSON.stringify(payload ?? {}),
+      }),
+    joinLobby: (groupId: number, preferredTeamNumber?: 1 | 2) =>
+      request<PasswordLobby>(`/api/groups/${groupId}/password/lobby/join`, {
+        method: 'POST',
+        body: JSON.stringify(preferredTeamNumber ? { preferredTeamNumber } : {}),
+      }),
+    leaveLobby: (groupId: number) =>
+      request<PasswordLobby>(`/api/groups/${groupId}/password/lobby/leave`, { method: 'POST' }),
+    cancelLobby: (groupId: number) =>
+      request<PasswordLobby>(`/api/groups/${groupId}/password/lobby/cancel`, { method: 'POST' }),
+    startFromLobby: (groupId: number) =>
+      request<PasswordPublicState>(`/api/groups/${groupId}/password/lobby/start`, { method: 'POST' }),
     getMatch: (groupId: number, matchId: number) =>
       request<PasswordPublicState>(`/api/groups/${groupId}/password/matches/${matchId}`),
     createMatch: (groupId: number, payload: CreatePasswordMatchPayload) =>

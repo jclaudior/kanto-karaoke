@@ -263,6 +263,36 @@ export interface PasswordPublicState {
   stats: PasswordMatchStats;
 }
 
+export interface PasswordLobbyPlayer {
+  userId: number;
+  displayName: string;
+  teamNumber: number;
+  isHost: boolean;
+}
+
+export interface PasswordLobby {
+  groupId: number;
+  open: boolean;
+  full: boolean;
+  hostUserId: number | null;
+  hostDisplayName: string | null;
+  team1Name: string;
+  team2Name: string;
+  cardsPerTeam: number;
+  startingTeamNumber: 1 | 2;
+  maxPlayers: number;
+  players: PasswordLobbyPlayer[];
+}
+
+export interface GameLobbyAnnouncement {
+  game: 'GARTIC' | 'PASSWORD';
+  active: boolean;
+  hostDisplayName: string | null;
+  playerCount: number;
+  maxPlayers: number | null;
+  message: string;
+}
+
 export interface TvControlState {
   paused: boolean;
   showGamesOnTv: boolean;
@@ -277,13 +307,15 @@ export interface PasswordRealtimeEvent {
     | 'PASSWORD_WORD_REVERTED'
     | 'PASSWORD_WORD_SKIPPED'
     | 'PASSWORD_SCORE_UPDATED'
-    | 'PASSWORD_GAME_FINISHED';
+    | 'PASSWORD_GAME_FINISHED'
+    | 'PASSWORD_LOBBY_UPDATED';
   groupId: number;
-  matchId: number;
+  matchId: number | null;
   actorDisplayName: string;
   message: string;
   timestamp: string;
-  state: PasswordPublicState;
+  state: PasswordPublicState | null;
+  lobby?: PasswordLobby | null;
 }
 
 export interface User {
@@ -409,7 +441,8 @@ export interface RealtimeEvent {
     | 'MODE_CHANGED'
     | 'MEMBER_JOINED'
     | 'MEMBER_LEFT'
-    | 'TV_CONTROL_UPDATED';
+    | 'TV_CONTROL_UPDATED'
+    | 'GAME_LOBBY_ANNOUNCEMENT';
   groupId: number;
   queueVersion: number;
   actorDisplayName: string;

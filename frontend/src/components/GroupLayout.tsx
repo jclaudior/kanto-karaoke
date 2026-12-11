@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
+  ArrowRight,
   ChevronLeft,
   Disc3,
   Gamepad2,
@@ -21,12 +22,14 @@ import {
   WifiOff,
   Copy,
   Check,
+  X,
 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useGroupRealtime, type ConnectionState } from '../hooks/useGroupRealtime';
 import type {
+  GameLobbyAnnouncement,
   GroupDetail,
   GroupMember,
   QueueMode,
@@ -69,6 +72,7 @@ export function GroupLayout() {
   const { groupId: groupIdParam } = useParams();
   const groupId = Number(groupIdParam);
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, logout } = useAuth();
   const { notify } = useToast();
 
@@ -84,6 +88,8 @@ export function GroupLayout() {
   const [switchingTv, setSwitchingTv] = useState(false);
   const [actingPlayback, setActingPlayback] = useState(false);
   const [tvControl, setTvControl] = useState<TvControlState>({ paused: false, showGamesOnTv: true });
+  const [gameAnnouncement, setGameAnnouncement] = useState<GameLobbyAnnouncement | null>(null);
+  const [dismissedAnnouncement, setDismissedAnnouncement] = useState(false);
 
   const refreshGroup = useCallback(async () => {
     const g = await api.groups.get(groupId);
@@ -190,6 +196,14 @@ export function GroupLayout() {
       } else if (event.type === 'TV_CONTROL_UPDATED') {
         if (event.payload && typeof event.payload === 'object' && 'paused' in event.payload) {
           setTvControl(event.payload as TvControlState);
+        }
+      } else if (event.type === 'GAME_LOBBY_ANNOUNCEMENT') {
+        if (event.payload && typeof event.payload === 'object' && 'game' in event.payload) {
+          const ann = event.payload as GameLobbyAnnouncement;
+          setGameAnnouncement(ann.active ? ann : null);
+          if (ann.active) {
+            setDismissedAnnouncement(false);
+          }
         }
       }
     },
@@ -794,6 +808,48 @@ export function GroupLayout() {
               </div>
             </div>
           )}
+
+          {/* Subtle, non-intrusive live game invite strip (not a popup!) */}
+          {gameAnnouncement?.active &&
+            !dismissedAnnouncement &&
+            !(
+              (gameAnnouncement.game === 'PASSWORD' && location.pathname.endsWith('/games/password')) ||
+              (gameAnnouncement.game === 'GARTIC' && location.pathname.endsWith('/games'))
+            ) && (
+              <div
+                role="status"
+                className="px-4 md:px-8 py-2 border-b border-amber-400/25 bg-gradient-to-r from-amber-500/[0.1] via-violet-500/[0.08] to-sky-500/[0.1] flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Gamepad2 className="h-4 w-4 text-amber-300 shrink-0" />
+                  <span className="text-zinc-100 font-medium truncate">
+                    {gameAnnouncement.message ||
+                      `Partida de ${gameAnnouncement.game === 'PASSWORD' ? 'Password' : 'Gartic'} aberta!`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Link
+                    to={
+                      gameAnnouncement.game === 'PASSWORD'
+                        ? `/groups/${group.id}/games/password`
+                        : `/groups/${group.id}/games`
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg bg-amber-400 hover:bg-amber-300 px-3 py-1 text-[11px] font-extrabold text-black transition-colors"
+                  >
+                    Participar
+                    <ArrowRight className="h-3 w-3" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedAnnouncement(true)}
+                    className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer"
+                    aria-label="Dispensar aviso"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
 
           {/* Page Outlet */}
           <main className="flex-1 w-full max-w-6xl mx-auto px-4 py-5 pb-24 md:px-8 md:py-7 md:pb-10">

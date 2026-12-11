@@ -165,7 +165,8 @@ public final class PasswordDtos {
             String actorDisplayName,
             String message,
             Instant timestamp,
-            PasswordPublicStateResponse state
+            PasswordPublicStateResponse state,
+            PasswordLobbyView lobby
     ) {
         public static PasswordRealtimeEvent of(
                 String type,
@@ -175,7 +176,58 @@ public final class PasswordDtos {
                 String message,
                 PasswordPublicStateResponse state
         ) {
-            return new PasswordRealtimeEvent(type, groupId, matchId, actorDisplayName, message, Instant.now(), state);
+            return new PasswordRealtimeEvent(type, groupId, matchId, actorDisplayName, message, Instant.now(), state, null);
+        }
+
+        public static PasswordRealtimeEvent ofLobby(
+                String type,
+                Long groupId,
+                String actorDisplayName,
+                String message,
+                PasswordLobbyView lobby
+        ) {
+            return new PasswordRealtimeEvent(type, groupId, null, actorDisplayName, message, Instant.now(), null, lobby);
         }
     }
+
+    public record OpenPasswordLobbyRequest(
+            @Size(max = 80) String team1Name,
+            @Size(max = 80) String team2Name,
+            @Min(1) @Max(20) Integer cardsPerTeam,
+            @Min(1) @Max(2) Integer startingTeamNumber
+    ) {}
+
+    public record JoinPasswordLobbyRequest(
+            @Min(1) @Max(2) Integer preferredTeamNumber
+    ) {}
+
+    public record PasswordLobbyPlayerView(
+            Long userId,
+            String displayName,
+            int teamNumber,
+            boolean isHost
+    ) {}
+
+    public record PasswordLobbyView(
+            Long groupId,
+            boolean open,
+            boolean full,
+            Long hostUserId,
+            String hostDisplayName,
+            String team1Name,
+            String team2Name,
+            int cardsPerTeam,
+            int startingTeamNumber,
+            int maxPlayers,
+            List<PasswordLobbyPlayerView> players
+    ) {}
+
+    public record GameLobbyAnnouncement(
+            String game, // GARTIC | PASSWORD
+            boolean active,
+            String hostDisplayName,
+            int playerCount,
+            Integer maxPlayers, // null for Gartic, 4 for Password
+            String message
+    ) {}
 }
