@@ -1004,43 +1004,6 @@ export function ImpostorPage() {
                   Toque em "Revelar meu papel e palavra" apenas quando ninguém estiver olhando sua tela.
                 </p>
               )}
-
-              {/* IMPOSTOR INFECT PANEL */}
-              {showSecret &&
-                mySecret.role === 'IMPOSTOR' &&
-                mySecret.canInfectNow &&
-                (game.status === 'DISTRIBUINDO_PAPEIS' || game.status === 'EM_ANDAMENTO') && (
-                  <div className="rounded-2xl border border-rose-500/40 bg-rose-950/35 p-4 space-y-2.5">
-                    <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-rose-300">
-                      <Biohazard className="h-4 w-4" />
-                      Infectar palavra de um tripulante ({mySecret.infectedCountThisRound}/
-                      {mySecret.maxInfectedWords})
-                    </div>
-                    <p className="text-xs text-zinc-300">
-                      O tripulante continua inocente, mas qualquer pessoa que usar a palavra dele no reparo será eliminada.
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {game.players
-                        .filter(
-                          (p) =>
-                            p.alive &&
-                            p.userId !== user?.id &&
-                            !mySecret.fellowImpostors.some((f) => f.userId === p.userId)
-                        )
-                        .map((p) => (
-                          <button
-                            key={p.userId}
-                            type="button"
-                            disabled={acting}
-                            onClick={() => handleInfect(p.userId, p.displayName)}
-                            className="rounded-xl border border-rose-400/40 bg-rose-500/20 hover:bg-rose-500/35 px-3 py-1.5 text-xs font-bold text-rose-100 cursor-pointer"
-                          >
-                            Infectar {p.displayName}
-                          </button>
-                        ))}
-                    </div>
-                  </div>
-                )}
             </section>
           )}
 
@@ -1417,44 +1380,75 @@ export function ImpostorPage() {
             {/* Players + Public Events */}
             <section className="lg:col-span-5 space-y-4">
               <div className="rounded-3xl border border-white/[0.08] bg-[#14141F] p-5 space-y-3">
-                <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
-                  <Users className="h-4 w-4 text-violet-400" />
-                  Participantes ({game.players.filter((p) => p.alive).length}/{game.players.length} vivos)
-                </h3>
-                <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
-                  {game.players.map((p) => (
-                    <div
-                      key={p.userId}
-                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${
-                        p.alive
-                          ? 'border-white/[0.06] bg-[#0D0D15]'
-                          : 'border-rose-500/20 bg-rose-950/20 opacity-75'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <CrewmateAvatar userId={p.userId} alive={p.alive} size="xs" />
-                        <span className={`font-bold truncate ${p.alive ? 'text-white' : 'text-zinc-400 line-through'}`}>
-                          {p.displayName}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {p.revealedRole && (
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
-                              p.revealedRole === 'IMPOSTOR'
-                                ? 'bg-rose-500/25 text-rose-200'
-                                : 'bg-emerald-500/20 text-emerald-200'
-                            }`}
-                          >
-                            {p.revealedRole}
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
+                    <Users className="h-4 w-4 text-violet-400" />
+                    Participantes ({game.players.filter((p) => p.alive).length}/{game.players.length} vivos)
+                  </h3>
+                  {mySecret?.role === 'IMPOSTOR' &&
+                    mySecret.canInfectNow &&
+                    (game.status === 'DISTRIBUINDO_PAPEIS' || game.status === 'EM_ANDAMENTO') && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 border border-rose-400/40 px-2.5 py-0.5 text-[10px] font-extrabold text-rose-200">
+                        <Biohazard className="h-3 w-3" />
+                        Infectar ({mySecret.infectedCountThisRound}/{mySecret.maxInfectedWords})
+                      </span>
+                    )}
+                </div>
+                <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                  {game.players.map((p) => {
+                    const canInfectThisPlayer = Boolean(
+                      mySecret?.role === 'IMPOSTOR' &&
+                        mySecret.canInfectNow &&
+                        (game.status === 'DISTRIBUINDO_PAPEIS' || game.status === 'EM_ANDAMENTO') &&
+                        p.alive &&
+                        p.userId !== user?.id &&
+                        !mySecret.fellowImpostors.some((f) => f.userId === p.userId)
+                    );
+                    return (
+                      <div
+                        key={p.userId}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                          p.alive
+                            ? 'border-white/[0.06] bg-[#0D0D15]'
+                            : 'border-rose-500/20 bg-rose-950/20 opacity-75'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <CrewmateAvatar userId={p.userId} alive={p.alive} size="xs" />
+                          <span className={`font-bold truncate ${p.alive ? 'text-white' : 'text-zinc-400 line-through'}`}>
+                            {p.displayName}
                           </span>
-                        )}
-                        <span className={p.alive ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
-                          {p.alive ? 'Vivo' : 'Eliminado'}
-                        </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {canInfectThisPlayer && (
+                            <button
+                              type="button"
+                              disabled={acting}
+                              onClick={() => handleInfect(p.userId, p.displayName)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-400/50 bg-rose-500/25 hover:bg-rose-500/40 disabled:opacity-50 px-2.5 py-1 text-[11px] font-extrabold text-rose-100 cursor-pointer"
+                            >
+                              <Biohazard className="h-3 w-3" />
+                              Infectar
+                            </button>
+                          )}
+                          {p.revealedRole && (
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                p.revealedRole === 'IMPOSTOR'
+                                  ? 'bg-rose-500/25 text-rose-200'
+                                  : 'bg-emerald-500/20 text-emerald-200'
+                              }`}
+                            >
+                              {p.revealedRole}
+                            </span>
+                          )}
+                          <span className={p.alive ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
+                            {p.alive ? 'Vivo' : 'Eliminado'}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
