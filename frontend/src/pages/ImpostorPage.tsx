@@ -313,7 +313,11 @@ export function ImpostorPage() {
       const next = await impostorApi.cancelGame(group.id, game.gameId);
       setGame(next);
       setMySecret(null);
-      notify('Partida cancelada.', 'info');
+      // Recarrega equipamentos ativos para que já venham selecionados na nova partida
+      const eqs = await impostorApi.listEquipments(group.id).catch(() => equipments);
+      setEquipments(eqs);
+      setSelectedEquipmentIds(eqs.filter((e) => e.active).map((e) => e.id));
+      notify('Partida cancelada. Você já pode configurar uma nova partida!', 'info');
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Erro ao cancelar partida.', 'error');
     } finally {
@@ -839,8 +843,8 @@ export function ImpostorPage() {
       ) : (
         /* ================= ACTIVE OR FINISHED GAME ================= */
         <div className="space-y-4">
-          {/* Private Role & Secret Word Card (only for participating players) */}
-          {mySecret?.participating && (
+          {/* Private Role & Secret Word Card (only for participating players in non-cancelled games) */}
+          {mySecret?.participating && game.status !== 'CANCELADA' && (
             <section
               className={`rounded-3xl border p-5 space-y-3 ${
                 !mySecret.alive
@@ -1149,6 +1153,33 @@ export function ImpostorPage() {
               <p className="text-xs text-zinc-400">
                 Retornando à partida em <strong>{secondsLeft}s</strong>...
               </p>
+            </section>
+          )}
+
+          {game.status === 'CANCELADA' && (
+            <section className="rounded-3xl border border-white/[0.12] bg-[#14141F] p-6 sm:p-8 text-center space-y-4">
+              <XCircle className="h-12 w-12 text-zinc-400 mx-auto" />
+              <p className="text-xs font-bold uppercase tracking-[0.25em] text-zinc-400">
+                Partida Cancelada
+              </p>
+              <h3 className="font-display text-2xl sm:text-3xl font-extrabold text-white">
+                Esta partida foi encerrada
+              </h3>
+              <p className="text-sm text-zinc-400">
+                {isAdmin
+                  ? 'Clique abaixo para abrir um novo lobby de Impostor com os equipamentos do grupo.'
+                  : 'Aguarde o administrador abrir uma nova partida de Impostor.'}
+              </p>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setCreatingMode(true)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-500 px-6 py-3 text-sm font-extrabold text-white cursor-pointer"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  Criar nova partida
+                </button>
+              )}
             </section>
           )}
 
