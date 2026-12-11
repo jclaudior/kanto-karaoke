@@ -308,9 +308,9 @@ export function TvImpostorStage({
           </div>
         ) : (
           /* LOBBY / DISTRIBUINDO_PAPEIS / EM_ANDAMENTO */
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full min-h-0">
-            {/* Mapa Tático da Nave (Estilo Among Us) */}
-            <div className="lg:col-span-9 rounded-3xl border border-white/[0.09] bg-[#10101D] p-4 sm:p-5 flex flex-col min-h-0">
+          <div className="flex flex-col lg:flex-row gap-4 h-full min-h-0">
+            {/* Mapa Tático da Nave (Estilo Among Us) — ocupa a maior parte da TV */}
+            <div className="flex-1 min-w-0 rounded-3xl border border-white/[0.09] bg-[#10101D] p-4 flex flex-col min-h-0">
               <div className="flex items-center justify-between mb-3 gap-3 shrink-0">
                 <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2.5">
                   <Wrench className="h-5 w-5 text-rose-400" />
@@ -343,49 +343,49 @@ export function TvImpostorStage({
               <TvImpostorMap equipments={game.equipments} players={game.players} />
             </div>
 
-            {/* Right Column: Players + QR */}
-            <div className="lg:col-span-3 flex flex-col gap-4 min-h-0">
-              <div className="rounded-3xl border border-white/[0.09] bg-[#10101D] p-5 flex-1 min-h-0 flex flex-col">
-                <h3 className="font-display text-lg font-bold text-white flex items-center gap-2 mb-3">
-                  <Users className="h-5 w-5 text-violet-400" />
-                  Tripulação ({alivePlayers.length}/{game.players.length} vivos)
+            {/* Right Column: Players + QR (mais compacta para dar mais espaço ao mapa) */}
+            <div className="lg:w-[225px] xl:w-[245px] shrink-0 flex flex-col gap-3 min-h-0">
+              <div className="rounded-3xl border border-white/[0.09] bg-[#10101D] p-4 flex-1 min-h-0 flex flex-col">
+                <h3 className="font-display text-sm font-bold text-white flex items-center gap-2 mb-2.5">
+                  <Users className="h-4 w-4 text-violet-400" />
+                  Tripulação ({alivePlayers.length}/{game.players.length})
                 </h3>
-                <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+                <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
                   {game.players.map((p) => (
                     <div
                       key={p.userId}
-                      className={`flex items-center justify-between rounded-xl px-3.5 py-2 text-sm border ${
+                      className={`flex items-center justify-between rounded-xl px-2.5 py-1.5 text-xs border ${
                         p.alive
                           ? 'border-white/[0.07] bg-white/[0.04]'
                           : 'border-rose-500/25 bg-rose-950/25 opacity-70'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <CrewmateAvatar userId={p.userId} alive={p.alive} size="sm" />
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CrewmateAvatar userId={p.userId} alive={p.alive} size="xs" />
                         <span className={`font-bold truncate ${p.alive ? 'text-white' : 'text-zinc-400 line-through'}`}>
                           {p.displayName}
                         </span>
                       </div>
-                      <span className={p.alive ? 'text-emerald-400 text-xs font-bold' : 'text-rose-400 text-xs font-bold'}>
-                        {p.alive ? 'Vivo' : 'Eliminado'}
+                      <span className={p.alive ? 'text-emerald-400 text-[11px] font-bold shrink-0' : 'text-rose-400 text-[11px] font-bold shrink-0'}>
+                        {p.alive ? 'Vivo' : 'Elim.'}
                       </span>
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="rounded-3xl border border-white/[0.09] bg-[#10101D] p-4 flex items-center justify-between gap-3 shrink-0">
-                <div className="space-y-1">
-                  <p className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
-                    <Shield className="h-4 w-4" />
-                    {game.status === 'LOBBY' ? 'Entre pelo celular!' : 'Sala de Games'}
+              <div className="rounded-3xl border border-white/[0.09] bg-[#10101D] p-3 flex items-center justify-between gap-2.5 shrink-0">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-[11px] font-bold text-rose-300 flex items-center gap-1">
+                    <Shield className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{game.status === 'LOBBY' ? 'Entre pelo celular!' : 'Sala de Games'}</span>
                   </p>
-                  <p className="text-[11px] text-zinc-400">
-                    Acesse a aba Games no celular para ver seu papel secreto.
+                  <p className="text-[10px] text-zinc-400 leading-tight">
+                    Abra no celular para ver seu papel secreto.
                   </p>
                 </div>
-                <div className="rounded-xl bg-white p-1.5 shrink-0">
-                  <QRCodeSVG value={shareUrl} size={60} level="M" />
+                <div className="rounded-lg bg-white p-1 shrink-0">
+                  <QRCodeSVG value={shareUrl} size={48} level="M" />
                 </div>
               </div>
             </div>

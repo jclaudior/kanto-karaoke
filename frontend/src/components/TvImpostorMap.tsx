@@ -15,26 +15,58 @@ interface RoomSlot {
   wing: string;
 }
 
-// Posições inspiradas na planta da nave The Skeld (Among Us), conectadas à Cafeteria central (50, 50)
-const SKELD_ROOM_SLOTS: RoomSlot[] = [
-  { x: 16, y: 22, wing: 'Motor Superior' },
-  { x: 84, y: 22, wing: 'Navegação' },
-  { x: 14, y: 52, wing: 'Reator' },
-  { x: 86, y: 52, wing: 'Oxigênio' },
-  { x: 18, y: 81, wing: 'Elétrica' },
-  { x: 82, y: 81, wing: 'Comunicações' },
-  { x: 50, y: 15, wing: 'Armas' },
-  { x: 50, y: 86, wing: 'Armazém' },
+// Layouts sem sobreposição ao redor da Cafeteria central (50, 51)
+const SLOTS_UP_TO_8: RoomSlot[] = [
+  { x: 16, y: 20, wing: 'Motor Superior' },
+  { x: 50, y: 14, wing: 'Armas' },
+  { x: 84, y: 20, wing: 'Navegação' },
+  { x: 14, y: 51, wing: 'Reator' },
+  { x: 86, y: 51, wing: 'Oxigênio' },
+  { x: 16, y: 83, wing: 'Elétrica' },
+  { x: 50, y: 87, wing: 'Armazém' },
+  { x: 84, y: 83, wing: 'Comunicações' },
+];
+
+// Layout 3 topo + 2 esquerda + 2 direita + 3 embaixo (perfeito para 9–10 equipamentos, ZERO sobreposição!)
+const SLOTS_9_TO_10: RoomSlot[] = [
+  { x: 22, y: 13, wing: 'Motor Superior' },
+  { x: 50, y: 13, wing: 'Armas' },
+  { x: 78, y: 13, wing: 'Navegação' },
+  { x: 12, y: 38, wing: 'Reator' },
+  { x: 88, y: 38, wing: 'Oxigênio' },
+  { x: 12, y: 64, wing: 'Segurança' },
+  { x: 88, y: 64, wing: 'Escudos' },
+  { x: 22, y: 88, wing: 'Elétrica' },
+  { x: 50, y: 88, wing: 'Armazém' },
+  { x: 78, y: 88, wing: 'Comunicações' },
+];
+
+// Layout 4 topo + 2 esquerda + 2 direita + 4 embaixo (para 11–12 equipamentos)
+const SLOTS_11_TO_12: RoomSlot[] = [
+  { x: 14, y: 13, wing: 'Motor Sup.' },
+  { x: 38, y: 13, wing: 'Enfermaria' },
+  { x: 62, y: 13, wing: 'Armas' },
+  { x: 86, y: 13, wing: 'Navegação' },
+  { x: 11, y: 39, wing: 'Reator' },
+  { x: 89, y: 39, wing: 'Oxigênio' },
+  { x: 11, y: 63, wing: 'Segurança' },
+  { x: 89, y: 63, wing: 'Escudos' },
+  { x: 14, y: 88, wing: 'Motor Inf.' },
+  { x: 38, y: 88, wing: 'Elétrica' },
+  { x: 62, y: 88, wing: 'Armazém' },
+  { x: 86, y: 88, wing: 'Comunicações' },
 ];
 
 function getSlotForIndex(index: number, total: number): RoomSlot {
-  if (index < SKELD_ROOM_SLOTS.length) {
-    return SKELD_ROOM_SLOTS[index];
+  const pool =
+    total <= 8 ? SLOTS_UP_TO_8 : total <= 10 ? SLOTS_9_TO_10 : SLOTS_11_TO_12;
+  if (index < pool.length) {
+    return pool[index];
   }
   const angle = (index / Math.max(1, total)) * Math.PI * 2;
   return {
-    x: 50 + Math.cos(angle) * 36,
-    y: 50 + Math.sin(angle) * 34,
+    x: 50 + Math.cos(angle) * 39,
+    y: 51 + Math.sin(angle) * 37,
     wing: `Setor ${index + 1}`,
   };
 }
@@ -122,8 +154,8 @@ export function TvImpostorMap({ equipments, players }: TvImpostorMapProps) {
 
       {/* ================= CAFETERIA CENTRAL ================= */}
       <div
-        className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-[28%] min-w-[175px] max-w-[260px]"
-        style={{ left: '50%', top: '50%' }}
+        className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-[25%] min-w-[165px] max-w-[240px]"
+        style={{ left: '50%', top: '51%' }}
       >
         <div className="rounded-3xl border-2 border-cyan-400/45 bg-[#111B30]/95 shadow-2xl shadow-cyan-950/70 p-3 text-center space-y-2">
           <div className="flex items-center justify-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-cyan-300">
@@ -163,10 +195,15 @@ export function TvImpostorMap({ equipments, players }: TvImpostorMapProps) {
         const sabotaged = equipment.status === 'SABOTADO';
         const hasPlayerHere = Boolean(equipment.repairingByUserId && equipment.repairingByDisplayName);
 
+        const dense = equipments.length > 8;
         return (
           <div
             key={equipment.gameEquipmentId}
-            className="absolute -translate-x-1/2 -translate-y-1/2 z-20 w-[24%] min-w-[155px] max-w-[230px]"
+            className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 ${
+              dense
+                ? 'w-[20%] min-w-[138px] max-w-[205px]'
+                : 'w-[23%] min-w-[155px] max-w-[225px]'
+            }`}
             style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
           >
             <div
