@@ -16,7 +16,47 @@ export type AuditAction =
   | 'SETTINGS_UPDATED'
   | 'MODE_CHANGED'
   | 'MEMBER_REMOVED'
-  | 'MEMBER_ROLE_CHANGED';
+  | 'MEMBER_ROLE_CHANGED'
+  | 'GAME_ROOM_CONFIGURED'
+  | 'GAME_ROOM_UPDATED'
+  | 'GAME_ROOM_CLOSED'
+  | 'GAME_ROOM_REMOVED';
+
+export type GameProvider = 'GARTIC';
+
+export interface GameRoom {
+  id: number;
+  groupId: number;
+  gameProvider: GameProvider;
+  roomName: string;
+  roomUrl: string;
+  roomCode: string | null;
+  active: boolean;
+  createdByUserId: number;
+  createdByDisplayName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertGameRoomPayload {
+  roomName?: string;
+  roomUrl: string;
+  roomCode?: string;
+}
+
+export interface GameRoomRealtimeEvent {
+  type:
+    | 'GAME_ROOM_CONFIGURED'
+    | 'GAME_ROOM_UPDATED'
+    | 'GAME_ROOM_CLOSED'
+    | 'GAME_ROOM_REMOVED';
+  groupId: number;
+  gameProvider: GameProvider;
+  actorDisplayName: string;
+  message: string;
+  timestamp: string;
+  room: GameRoom | null;
+}
 
 export interface User {
   id: number;

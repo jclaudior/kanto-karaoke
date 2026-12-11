@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { AdminPage } from './pages/AdminPage';
 import { AuthPage } from './pages/AuthPage';
+import { GamesPage } from './pages/GamesPage';
 import { GroupDashboardPage } from './pages/GroupDashboardPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { HomePage } from './pages/HomePage';
@@ -122,6 +123,7 @@ export function AppRoutes() {
         <Route index element={<GroupDashboardPage />} />
         <Route path="search" element={<SearchPage />} />
         <Route path="queue" element={<QueuePage />} />
+        <Route path="games" element={<GamesPage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="participants" element={<ParticipantsPage />} />
         <Route path="admin" element={<AdminPage />} />

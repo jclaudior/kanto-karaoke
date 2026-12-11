@@ -8,6 +8,7 @@ import { AuthPage } from '../pages/AuthPage';
 import { GroupLayout } from '../components/GroupLayout';
 import { SearchPage } from '../pages/SearchPage';
 import { QueuePage } from '../pages/QueuePage';
+import { GamesPage } from '../pages/GamesPage';
 
 // Mock STOMP client for unit tests
 vi.mock('@stomp/stompjs', () => {
@@ -301,5 +302,125 @@ describe('KANTO Frontend Flows', () => {
         expect.objectContaining({ method: 'PUT' })
       );
     });
+  });
+
+  it('keeps persistent now-playing bar mounted while navigating between Playlist and Sala de Games (Gartic)', async () => {
+    const groupDetail = {
+      id: 10,
+      name: 'Churrasco',
+      slug: 'churrasco',
+      inviteCode: 'CHUR01',
+      adminUserId: 1,
+      adminDisplayName: 'João',
+      myRole: 'PARTICIPANT',
+      queueVersion: 5,
+      memberCount: 4,
+      pendingSongsCount: 1,
+      settings: {
+        maxPendingSongsPerUser: 0,
+        allowDuplicateSongs: false,
+        allowParticipantReorder: true,
+        songTransitionSeconds: 10,
+        activeMode: 'PLAYLIST',
+        autoPlayPlaylistWhenKaraokeEmpty: true,
+      },
+      shareUrl: 'http://localhost:8080/?invite=CHUR01',
+      createdAt: '2026-12-07T20:00:00Z',
+    };
+
+    const playlistQueue = {
+      groupId: 10,
+      queueType: 'PLAYLIST',
+      queueVersion: 5,
+      currentSong: {
+        id: 201,
+        groupId: 10,
+        queueType: 'PLAYLIST',
+        videoId: 'vid_pagode_1',
+        title: 'Deixa Acontecer - Grupo Revelação',
+        thumbnailUrl: 'https://i.ytimg.com/vi/vid_pagode_1/mqdefault.jpg',
+        channelTitle: 'Deck',
+        durationSeconds: 240,
+        requestedByUserId: 1,
+        requestedByDisplayName: 'João',
+        position: 0,
+        status: 'PLAYING',
+        errorReason: null,
+        createdAt: '2026-12-07T20:00:00Z',
+        startedAt: '2026-12-07T20:01:00Z',
+        finishedAt: null,
+      },
+      upcomingSongs: [],
+      totalPending: 0,
+    };
+
+    const garticRoom = {
+      id: 99,
+      groupId: 10,
+      gameProvider: 'GARTIC',
+      roomName: 'Gartic do Churrasco',
+      roomUrl: 'https://gartic.io/0123abcd',
+      roomCode: '0123abcd',
+      active: true,
+      createdByUserId: 1,
+      createdByDisplayName: 'João',
+      createdAt: '2026-12-07T20:02:00Z',
+      updatedAt: '2026-12-07T20:02:00Z',
+    };
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/me')) {
+        return mockJsonResponse({ id: 2, username: 'daniela', displayName: 'Daniela', createdAt: '2026-12-07T20:00:00Z' });
+      }
+      if (url.endsWith('/api/groups/10')) return mockJsonResponse(groupDetail);
+      if (url.endsWith('/api/groups/10/members')) return mockJsonResponse([]);
+      if (url.includes('/api/groups/10/queue?mode=PLAYLIST')) return mockJsonResponse(playlistQueue);
+      if (url.includes('/api/groups/10/queue?mode=KARAOKE')) {
+        return mockJsonResponse({ groupId: 10, queueType: 'KARAOKE', queueVersion: 5, currentSong: null, upcomingSongs: [], totalPending: 0 });
+      }
+      if (url.endsWith('/api/groups/10/games')) return mockJsonResponse([garticRoom]);
+      return mockJsonResponse({});
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/groups/10/queue']}>
+        <ToastProvider>
+          <AuthProvider>
+            <Routes>
+              <Route path="/groups/:groupId" element={<GroupLayout />}>
+                <Route path="queue" element={<QueuePage />} />
+                <Route path="games" element={<GamesPage />} />
+              </Route>
+            </Routes>
+          </AuthProvider>
+        </ToastProvider>
+      </MemoryRouter>
+    );
+
+    const playerBarBefore = await screen.findByTestId('persistent-now-playing-bar');
+    expect(playerBarBefore).toHaveTextContent('Deixa Acontecer - Grupo Revelação');
+
+    const user = userEvent.setup();
+    // Navigate to Sala de Games
+    await user.click(screen.getAllByRole('link', { name: /sala de games|games/i })[0]);
+
+    expect(await screen.findByRole('heading', { name: /sala de games/i })).toBeInTheDocument();
+    const enterLink = await screen.findByRole('link', { name: /entrar no jogo/i });
+    expect(enterLink).toHaveAttribute('href', 'https://gartic.io/0123abcd');
+    expect(enterLink).toHaveAttribute('target', '_blank');
+    expect(enterLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    // Same persistent DOM node remained mounted!
+    expect(screen.getByTestId('persistent-now-playing-bar')).toBe(playerBarBefore);
+
+    // Navigate back to Playlist and then back to Sala de Games
+    await user.click(screen.getAllByRole('link', { name: /^playlist$/i })[0]);
+    expect(await screen.findByRole('heading', { name: /playlist da festa/i })).toBeInTheDocument();
+    expect(screen.getByTestId('persistent-now-playing-bar')).toBe(playerBarBefore);
+
+    // Confirm ZERO playback/queue mutation endpoints were ever called
+    const calledUrls = fetchMock.mock.calls.map(([u, init]) => `${init?.method ?? 'GET'} ${String(u)}`);
+    expect(calledUrls.some((c) => /\/queue\/(start|restart|skip|clear|items)/.test(c))).toBe(false);
   });
 });

@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
 @EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
-    private static final Pattern GROUP_TOPIC_PATTERN = Pattern.compile("^/topic/groups/(\\d+)$");
+    private static final Pattern GROUP_TOPIC_PATTERN = Pattern.compile("^/topic/groups/(\\d+)(?:/games)?$");
 
     private final GroupAuthorizationService groupAuthorizationService;
     private final String corsAllowedOrigins;

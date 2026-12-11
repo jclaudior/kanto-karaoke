@@ -3,13 +3,16 @@ import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router-dom'
 import {
   ChevronLeft,
   Disc3,
+  Gamepad2,
   History,
   LayoutDashboard,
   ListMusic,
   LogOut,
   Mic2,
+  RotateCcw,
   Search,
   Settings,
+  SkipForward,
   Tv,
   Users,
   Wifi,
@@ -67,6 +70,7 @@ export function GroupLayout() {
   const [lastEvent, setLastEvent] = useState<RealtimeEvent | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [switchingTv, setSwitchingTv] = useState(false);
+  const [actingPlayback, setActingPlayback] = useState(false);
 
   const refreshGroup = useCallback(async () => {
     const g = await api.groups.get(groupId);
@@ -258,6 +262,37 @@ export function GroupLayout() {
     }
   };
 
+  const handleCompactRestart = async () => {
+    if (!group) return;
+    setActingPlayback(true);
+    try {
+      const updated = await api.queue.restart(group.id, selectedMode);
+      setQueue(updated);
+      notify(isPlaylist ? 'Música reiniciada!' : 'Música reiniciada a partir do contador!', 'success');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Erro ao reiniciar música.', 'error');
+    } finally {
+      setActingPlayback(false);
+    }
+  };
+
+  const handleCompactSkip = async () => {
+    if (!group) return;
+    setActingPlayback(true);
+    try {
+      const updated = await api.queue.skip(group.id, selectedMode);
+      setQueue(updated);
+      notify(
+        updated.currentSong ? `Tocando agora: "${updated.currentSong.title}".` : 'Música pulada.',
+        'info'
+      );
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Erro ao pular música.', 'error');
+    } finally {
+      setActingPlayback(false);
+    }
+  };
+
   const navItems = [
     { to: `/groups/${group.id}`, end: true, label: 'Visão Geral', shortLabel: 'Início', icon: LayoutDashboard },
     {
@@ -275,8 +310,15 @@ export function GroupLayout() {
       icon: ListMusic,
       badge: activeQueue.totalPending,
     },
-    { to: `/groups/${group.id}/history`, end: false, label: 'Histórico', shortLabel: 'Histórico', icon: History },
+    {
+      to: `/groups/${group.id}/games`,
+      end: false,
+      label: 'Sala de Games',
+      shortLabel: 'Games',
+      icon: Gamepad2,
+    },
     { to: `/groups/${group.id}/participants`, end: false, label: 'Participantes', shortLabel: 'Pessoas', icon: Users },
+    { to: `/groups/${group.id}/history`, end: false, label: 'Histórico', shortLabel: 'Histórico', icon: History },
     ...(isAdmin
       ? [{ to: `/groups/${group.id}/admin`, end: false, label: 'Administração', shortLabel: 'Admin', icon: Settings }]
       : []),
@@ -527,6 +569,14 @@ export function GroupLayout() {
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                <Link
+                  to={`/groups/${group.id}/history`}
+                  className="inline-flex items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.05] p-2 text-zinc-300"
+                  aria-label="Histórico"
+                  title="Histórico"
+                >
+                  <History className="h-4 w-4" />
+                </Link>
                 {isAdmin && (
                   <Link
                     to={`/groups/${group.id}/admin`}
@@ -539,6 +589,8 @@ export function GroupLayout() {
                 )}
                 <Link
                   to={`/tv/${group.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/25 px-3 py-1.5 text-xs font-semibold text-fuchsia-300"
                 >
                   <Tv className="h-3.5 w-3.5" />
@@ -590,6 +642,67 @@ export function GroupLayout() {
               TV em: <strong>{tvMode === 'KARAOKE' ? 'Karaokê' : 'Playlist'}</strong>
             </span>
           </div>
+
+          {/* Persistent Compact Now Playing Bar (stays mounted across Playlist, Search & Sala de Games) */}
+          {activeQueue.currentSong && (
+            <div
+              data-testid="persistent-now-playing-bar"
+              className={`px-4 md:px-8 py-2.5 border-b flex items-center justify-between gap-3 ${
+                isPlaylist
+                  ? 'bg-[#0E1822]/90 border-cyan-500/20'
+                  : 'bg-[#141122]/90 border-emerald-500/20'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <img
+                  src={activeQueue.currentSong.thumbnailUrl}
+                  alt={activeQueue.currentSong.title}
+                  className="h-9 w-14 rounded-lg object-cover bg-black shrink-0 hidden sm:block"
+                />
+                <div className="min-w-0 flex-1">
+                  <div
+                    className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider ${
+                      isPlaylist ? 'text-cyan-300' : 'text-emerald-400'
+                    }`}
+                  >
+                    <EqualizerBars />
+                    <span>{isPlaylist ? 'Tocando na Playlist' : 'Tocando no Karaokê'}</span>
+                  </div>
+                  <p className="text-xs sm:text-sm font-semibold text-white truncate">
+                    {activeQueue.currentSong.title}
+                  </p>
+                  <p className="text-[11px] text-zinc-400 truncate">
+                    Pedido por {activeQueue.currentSong.requestedByDisplayName}
+                  </p>
+                </div>
+              </div>
+
+              {isAdmin && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={actingPlayback}
+                    onClick={handleCompactRestart}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors cursor-pointer"
+                    title="Reiniciar música atual"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Reiniciar</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actingPlayback}
+                    onClick={handleCompactSkip}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors cursor-pointer"
+                    title="Pular para a próxima"
+                  >
+                    <SkipForward className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Pular</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Page Outlet */}
           <main className="flex-1 w-full max-w-6xl mx-auto px-4 py-5 pb-24 md:px-8 md:py-7 md:pb-10">

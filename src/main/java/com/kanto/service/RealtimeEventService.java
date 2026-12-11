@@ -16,7 +16,19 @@ public class RealtimeEventService {
     }
 
     public void publishAfterCommit(Long groupId, RealtimeEvent event) {
-        Runnable send = () -> messagingTemplate.convertAndSend("/topic/groups/" + groupId, event);
+        publishDestinationAfterCommit("/topic/groups/" + groupId, event);
+    }
+
+    /**
+     * Canal WebSocket dedicado e independente para eventos da Sala de Games,
+     * isolado dos eventos da fila musical e do player.
+     */
+    public void publishGameEventAfterCommit(Long groupId, Object event) {
+        publishDestinationAfterCommit("/topic/groups/" + groupId + "/games", event);
+    }
+
+    private void publishDestinationAfterCommit(String destination, Object payload) {
+        Runnable send = () -> messagingTemplate.convertAndSend(destination, payload);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override

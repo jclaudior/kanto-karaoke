@@ -49,4 +49,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   MODE_CHANGED: 'Modo da TV alterado',
   MEMBER_REMOVED: 'Participante removido',
   MEMBER_ROLE_CHANGED: 'Permissão alterada',
+  GAME_ROOM_CONFIGURED: 'Sala de game configurada',
+  GAME_ROOM_UPDATED: 'Sala de game atualizada',
+  GAME_ROOM_CLOSED: 'Sala de game encerrada',
+  GAME_ROOM_REMOVED: 'Sala de game removida',
 };

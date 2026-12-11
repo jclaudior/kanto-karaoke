@@ -1,6 +1,8 @@
 import type {
   AuditAction,
   AuditLogEntry,
+  GameProvider,
+  GameRoom,
   GroupDetail,
   GroupMember,
   GroupRole,
@@ -8,6 +10,7 @@ import type {
   GroupSummary,
   QueueMode,
   QueueState,
+  UpsertGameRoomPayload,
   User,
   YouTubeSearchResponse,
   YouTubeVideoResult,
@@ -206,6 +209,23 @@ export const api = {
           method: 'DELETE',
         }
       ),
+  },
+
+  games: {
+    list: (groupId: number) => request<GameRoom[]>(`/api/groups/${groupId}/games`),
+    upsert: (groupId: number, provider: GameProvider, payload: UpsertGameRoomPayload) =>
+      request<GameRoom>(`/api/groups/${groupId}/games/${provider}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }),
+    close: (groupId: number, provider: GameProvider) =>
+      request<GameRoom>(`/api/groups/${groupId}/games/${provider}/close`, {
+        method: 'POST',
+      }),
+    remove: (groupId: number, provider: GameProvider) =>
+      request<void>(`/api/groups/${groupId}/games/${provider}`, {
+        method: 'DELETE',
+      }),
   },
 
   audit: {

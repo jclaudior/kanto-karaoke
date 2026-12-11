@@ -17,6 +17,10 @@ const ACTION_OPTIONS: AuditAction[] = [
   'SETTINGS_UPDATED',
   'MEMBER_REMOVED',
   'MEMBER_ROLE_CHANGED',
+  'GAME_ROOM_CONFIGURED',
+  'GAME_ROOM_UPDATED',
+  'GAME_ROOM_CLOSED',
+  'GAME_ROOM_REMOVED',
 ];
 
 export function HistoryPage() {
@@ -68,6 +72,12 @@ export function HistoryPage() {
       case 'PLAYBACK_STARTED':
       case 'PLAYBACK_FINISHED':
         return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25';
+      case 'GAME_ROOM_CONFIGURED':
+      case 'GAME_ROOM_UPDATED':
+        return 'bg-amber-500/15 text-amber-300 border-amber-500/25';
+      case 'GAME_ROOM_CLOSED':
+      case 'GAME_ROOM_REMOVED':
+        return 'bg-zinc-500/15 text-zinc-300 border-zinc-500/25';
       case 'SONG_REMOVED':
       case 'SONG_SKIPPED':
       case 'QUEUE_CLEARED':
