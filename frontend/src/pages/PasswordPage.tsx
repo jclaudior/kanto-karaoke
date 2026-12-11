@@ -18,6 +18,7 @@ import {
   SkipForward,
   Sparkles,
   Trophy,
+  Tv,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -35,7 +36,7 @@ import type {
 import { formatDateTime } from '../utils/format';
 
 export function PasswordPage() {
-  const { group, members, refreshMembers } = useGroupContext();
+  const { group, members, refreshMembers, tvControl, toggleShowGamesOnTv } = useGroupContext();
   const { user } = useAuth();
   const { notify } = useToast();
   const isAdmin = group.myRole === 'ADMIN';
@@ -343,17 +344,33 @@ export function PasswordPage() {
           </div>
         </div>
 
-        {match && match.status === 'IN_PROGRESS' && !showSetup && isAdmin && (
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
-            disabled={acting}
-            onClick={() => setConfirmFinishOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-300 self-start sm:self-auto cursor-pointer"
+            onClick={toggleShowGamesOnTv}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              tvControl.showGamesOnTv
+                ? 'border-emerald-500/35 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200'
+                : 'border-zinc-600/40 bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300'
+            }`}
+            title="Alternar se os jogos aparecem na Tela da TV"
           >
-            <XCircle className="h-4 w-4" />
-            Encerrar partida
+            <Tv className="h-4 w-4" />
+            {tvControl.showGamesOnTv ? 'Jogos na TV: Ligado' : 'Jogos na TV: Desligado'}
           </button>
-        )}
+
+          {match && match.status === 'IN_PROGRESS' && !showSetup && isAdmin && (
+            <button
+              type="button"
+              disabled={acting}
+              onClick={() => setConfirmFinishOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-4 py-2 text-xs font-semibold text-rose-300 cursor-pointer"
+            >
+              <XCircle className="h-4 w-4" />
+              Encerrar partida
+            </button>
+          )}
+        </div>
       </div>
 
       {loading ? (

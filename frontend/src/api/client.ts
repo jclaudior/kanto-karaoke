@@ -16,6 +16,7 @@ import type {
   QueueMode,
   QueueState,
   SubmitGuessResponse,
+  TvControlState,
   UpsertGameRoomPayload,
   User,
   YouTubeSearchResponse,
@@ -316,6 +317,20 @@ export const api = {
         `/api/groups/${groupId}/password/matches/${matchId}/finish`,
         { method: 'POST' }
       ),
+  },
+
+  tvControl: {
+    get: (groupId: number) => request<TvControlState>(`/api/groups/${groupId}/tv-control`),
+    setPaused: (groupId: number, paused: boolean) =>
+      request<TvControlState>(`/api/groups/${groupId}/tv-control/pause`, {
+        method: 'POST',
+        body: JSON.stringify({ paused }),
+      }),
+    setShowGamesOnTv: (groupId: number, showGamesOnTv: boolean) =>
+      request<TvControlState>(`/api/groups/${groupId}/tv-control/games-display`, {
+        method: 'POST',
+        body: JSON.stringify({ showGamesOnTv }),
+      }),
   },
 
   audit: {

@@ -263,6 +263,11 @@ export interface PasswordPublicState {
   stats: PasswordMatchStats;
 }
 
+export interface TvControlState {
+  paused: boolean;
+  showGamesOnTv: boolean;
+}
+
 export interface PasswordRealtimeEvent {
   type:
     | 'PASSWORD_GAME_STARTED'
@@ -403,7 +408,8 @@ export interface RealtimeEvent {
     | 'SONG_SKIPPED'
     | 'MODE_CHANGED'
     | 'MEMBER_JOINED'
-    | 'MEMBER_LEFT';
+    | 'MEMBER_LEFT'
+    | 'TV_CONTROL_UPDATED';
   groupId: number;
   queueVersion: number;
   actorDisplayName: string;

@@ -32,12 +32,14 @@ import type {
   QueueMode,
   QueueState,
   RealtimeEvent,
+  TvControlState,
 } from '../types/api';
 import { formatDuration } from '../utils/format';
 
 interface YTPlayerInstance {
   loadVideoById: (videoId: string) => void;
   playVideo: () => void;
+  pauseVideo: () => void;
   destroy: () => void;
 }
 
@@ -97,6 +99,7 @@ export function TvPage() {
   const [garticState, setGarticState] = useState<GarticState | null>(null);
   const [passwordState, setPasswordState] = useState<PasswordPublicState | null>(null);
   const [passwordOverlayDismissedMatchId, setPasswordOverlayDismissedMatchId] = useState<number | null>(null);
+  const [tvControl, setTvControl] = useState<TvControlState>({ paused: false, showGamesOnTv: true });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -125,16 +128,20 @@ export function TvPage() {
       return;
     }
     try {
-      const [g, kq, pq, m] = await Promise.all([
+      const [g, kq, pq, m, tvc] = await Promise.all([
         api.groups.get(groupId),
         api.queue.get(groupId, 'KARAOKE'),
         api.queue.get(groupId, 'PLAYLIST'),
         api.groups.members(groupId),
+        api.tvControl.get(groupId).catch(() => ({ paused: false, showGamesOnTv: true })),
       ]);
       setGroup(g);
       setKaraokeQueue(kq);
       setPlaylistQueue(pq);
       setMembers(m);
+      if (tvc && typeof tvc.paused === 'boolean' && typeof tvc.showGamesOnTv === 'boolean') {
+        setTvControl(tvc);
+      }
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Erro ao conectar à sala.');
@@ -250,6 +257,12 @@ export function TvPage() {
 
   const handleRealtimeEvent = useCallback(
     (event: RealtimeEvent) => {
+      if (event.type === 'TV_CONTROL_UPDATED') {
+        if (event.payload && typeof event.payload === 'object' && 'paused' in event.payload) {
+          setTvControl(event.payload as TvControlState);
+        }
+        return;
+      }
       if (event.payload && typeof event.payload === 'object' && 'upcomingSongs' in event.payload) {
         const qs = event.payload as QueueState;
         if (qs.queueType === 'PLAYLIST') {
@@ -509,6 +522,20 @@ export function TvPage() {
       cancelled = true;
     };
   }, [stageUnlocked, currentSong, effectiveMode, isCountingDown, restartNonce, handleSongEnded, handlePlayerFailure]);
+
+  // Sync remote Pause / Resume commands from phones to the live YouTube player
+  useEffect(() => {
+    if (!stageUnlocked || !playerRef.current) return;
+    try {
+      if (tvControl.paused) {
+        playerRef.current.pauseVideo();
+      } else {
+        playerRef.current.playVideo();
+      }
+    } catch {
+      // ignore if player is still initializing
+    }
+  }, [stageUnlocked, tvControl.paused]);
 
   const handleUnlockStage = async () => {
     setStageUnlocked(true);
@@ -1087,7 +1114,7 @@ export function TvPage() {
       </footer>
 
       {/* Native KANTO Gartic TV Overlay — YouTube player stays mounted underneath without interrupting music! */}
-      {garticState && garticState.status !== 'IDLE' && (
+      {tvControl.showGamesOnTv && garticState && garticState.status !== 'IDLE' && (
         <TvGarticStage
           group={group}
           gartic={garticState}
@@ -1097,7 +1124,8 @@ export function TvPage() {
       )}
 
       {/* Native KANTO Password TV Overlay (public state only, zero secret words leaked, music keeps playing!) */}
-      {(!garticState || garticState.status === 'IDLE') &&
+      {tvControl.showGamesOnTv &&
+        (!garticState || garticState.status === 'IDLE') &&
         passwordState &&
         passwordOverlayDismissedMatchId !== passwordState.matchId && (
           <TvPasswordStage

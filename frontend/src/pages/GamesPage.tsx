@@ -29,7 +29,7 @@ import { useGarticRealtime } from '../hooks/useGarticRealtime';
 import type { DrawingStroke, GarticRealtimeEvent, GarticState } from '../types/api';
 
 export function GamesPage() {
-  const { group } = useGroupContext();
+  const { group, tvControl, toggleShowGamesOnTv } = useGroupContext();
   const { user } = useAuth();
   const { notify } = useToast();
   const isAdmin = group.myRole === 'ADMIN';
@@ -273,15 +273,31 @@ export function GamesPage() {
           </p>
         </div>
 
-        <Link
-          to={`/tv/${group.id}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 rounded-xl border border-fuchsia-500/30 bg-fuchsia-500/10 hover:bg-fuchsia-500/20 px-3.5 py-2 text-xs font-semibold text-fuchsia-200 self-start sm:self-auto transition-colors"
-        >
-          <Tv className="h-4 w-4" />
-          Abrir Tela da TV
-        </Link>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={toggleShowGamesOnTv}
+            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              tvControl.showGamesOnTv
+                ? 'border-emerald-500/35 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200'
+                : 'border-zinc-600/40 bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300'
+            }`}
+            title="Alternar se os jogos aparecem na Tela da TV"
+          >
+            <Tv className="h-4 w-4" />
+            {tvControl.showGamesOnTv ? 'Jogos na TV: Ligado' : 'Jogos na TV: Desligado'}
+          </button>
+
+          <Link
+            to={`/tv/${group.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-xl border border-fuchsia-500/30 bg-fuchsia-500/10 hover:bg-fuchsia-500/20 px-3.5 py-2 text-xs font-semibold text-fuchsia-200 transition-colors"
+          >
+            <Tv className="h-4 w-4" />
+            Abrir Tela da TV
+          </Link>
+        </div>
       </div>
 
       {loading || !gartic ? (

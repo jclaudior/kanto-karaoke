@@ -9,6 +9,8 @@ import {
   ListMusic,
   LogOut,
   Mic2,
+  Pause,
+  Play,
   RotateCcw,
   Search,
   Settings,
@@ -24,7 +26,14 @@ import { api, ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useGroupRealtime, type ConnectionState } from '../hooks/useGroupRealtime';
-import type { GroupDetail, GroupMember, QueueMode, QueueState, RealtimeEvent } from '../types/api';
+import type {
+  GroupDetail,
+  GroupMember,
+  QueueMode,
+  QueueState,
+  RealtimeEvent,
+  TvControlState,
+} from '../types/api';
 import { BrandLogo } from './BrandLogo';
 import { EqualizerBars } from './EqualizerBars';
 
@@ -39,6 +48,9 @@ interface GroupContextValue {
   members: GroupMember[];
   connectionState: ConnectionState;
   lastEvent: RealtimeEvent | null;
+  tvControl: TvControlState;
+  toggleTvPause: () => Promise<void>;
+  toggleShowGamesOnTv: () => Promise<void>;
   setQueue: (next: QueueState) => void;
   refreshGroup: () => Promise<void>;
   refreshQueue: (mode?: QueueMode) => Promise<void>;
@@ -71,6 +83,7 @@ export function GroupLayout() {
   const [copiedCode, setCopiedCode] = useState(false);
   const [switchingTv, setSwitchingTv] = useState(false);
   const [actingPlayback, setActingPlayback] = useState(false);
+  const [tvControl, setTvControl] = useState<TvControlState>({ paused: false, showGamesOnTv: true });
 
   const refreshGroup = useCallback(async () => {
     const g = await api.groups.get(groupId);
@@ -112,17 +125,21 @@ export function GroupLayout() {
     }
     try {
       setError(null);
-      const [g, kq, pq, m] = await Promise.all([
+      const [g, kq, pq, m, tvc] = await Promise.all([
         api.groups.get(groupId),
         api.queue.get(groupId, 'KARAOKE'),
         api.queue.get(groupId, 'PLAYLIST'),
         api.groups.members(groupId),
+        api.tvControl.get(groupId).catch(() => ({ paused: false, showGamesOnTv: true })),
       ]);
       setGroup(g);
       setSelectedMode(g.settings.activeMode ?? 'KARAOKE');
       setKaraokeQueue(kq);
       setPlaylistQueue(pq);
       setMembers(m);
+      if (tvc && typeof tvc.paused === 'boolean' && typeof tvc.showGamesOnTv === 'boolean') {
+        setTvControl(tvc);
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -170,6 +187,10 @@ export function GroupLayout() {
       } else if (event.type === 'QUEUE_UPDATED') {
         refreshBothQueues().catch(() => {});
         refreshGroup().catch(() => {});
+      } else if (event.type === 'TV_CONTROL_UPDATED') {
+        if (event.payload && typeof event.payload === 'object' && 'paused' in event.payload) {
+          setTvControl(event.payload as TvControlState);
+        }
       }
     },
     [refreshBothQueues, refreshGroup, refreshMembers]
@@ -262,6 +283,36 @@ export function GroupLayout() {
     }
   };
 
+  const toggleTvPause = async () => {
+    if (!group) return;
+    setActingPlayback(true);
+    try {
+      const next = await api.tvControl.setPaused(group.id, !tvControl.paused);
+      setTvControl(next);
+      notify(next.paused ? 'Música pausada na TV.' : 'Música retomada na TV!', 'info');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Erro ao pausar/retomar música.', 'error');
+    } finally {
+      setActingPlayback(false);
+    }
+  };
+
+  const toggleShowGamesOnTv = async () => {
+    if (!group) return;
+    try {
+      const next = await api.tvControl.setShowGamesOnTv(group.id, !tvControl.showGamesOnTv);
+      setTvControl(next);
+      notify(
+        next.showGamesOnTv
+          ? 'Jogos voltarão a aparecer na Tela da TV.'
+          : 'Jogos ocultados na TV (apenas música sendo exibida).',
+        'info'
+      );
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Erro ao alterar exibição dos jogos na TV.', 'error');
+    }
+  };
+
   const handleCompactRestart = async () => {
     if (!group) return;
     setActingPlayback(true);
@@ -341,6 +392,9 @@ export function GroupLayout() {
         members,
         connectionState,
         lastEvent,
+        tvControl,
+        toggleTvPause,
+        toggleShowGamesOnTv,
         setQueue,
         refreshGroup,
         refreshQueue,
@@ -662,11 +716,21 @@ export function GroupLayout() {
                 <div className="min-w-0 flex-1">
                   <div
                     className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider ${
-                      isPlaylist ? 'text-cyan-300' : 'text-emerald-400'
+                      tvControl.paused
+                        ? 'text-amber-300'
+                        : isPlaylist
+                          ? 'text-cyan-300'
+                          : 'text-emerald-400'
                     }`}
                   >
-                    <EqualizerBars />
-                    <span>{isPlaylist ? 'Tocando na Playlist' : 'Tocando no Karaokê'}</span>
+                    {tvControl.paused ? <Pause className="h-3 w-3" /> : <EqualizerBars />}
+                    <span>
+                      {tvControl.paused
+                        ? 'Pausado na TV'
+                        : isPlaylist
+                          ? 'Tocando na Playlist'
+                          : 'Tocando no Karaokê'}
+                    </span>
                   </div>
                   <p className="text-xs sm:text-sm font-semibold text-white truncate">
                     {activeQueue.currentSong.title}
@@ -677,30 +741,57 @@ export function GroupLayout() {
                 </div>
               </div>
 
-              {isAdmin && (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    disabled={actingPlayback}
-                    onClick={handleCompactRestart}
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors cursor-pointer"
-                    title="Reiniciar música atual"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Reiniciar</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={actingPlayback}
-                    onClick={handleCompactSkip}
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors cursor-pointer"
-                    title="Pular para a próxima"
-                  >
-                    <SkipForward className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Pular</span>
-                  </button>
-                </div>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={actingPlayback}
+                  onClick={toggleTvPause}
+                  className={`inline-flex items-center gap-1 rounded-lg border disabled:opacity-50 px-2.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    tvControl.paused
+                      ? 'border-emerald-400/45 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200'
+                      : 'border-amber-400/35 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200'
+                  }`}
+                  title={tvControl.paused ? 'Retomar música na TV' : 'Pausar música na TV'}
+                  aria-label={tvControl.paused ? 'Retomar música' : 'Pausar música'}
+                >
+                  {tvControl.paused ? (
+                    <>
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>Retomar</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="h-3.5 w-3.5" />
+                      <span>Pausar</span>
+                    </>
+                  )}
+                </button>
+
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={actingPlayback}
+                      onClick={handleCompactRestart}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors cursor-pointer"
+                      title="Reiniciar música atual"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Reiniciar</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={actingPlayback}
+                      onClick={handleCompactSkip}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors cursor-pointer"
+                      title="Pular para a próxima"
+                    >
+                      <SkipForward className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Pular</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           )}
 
