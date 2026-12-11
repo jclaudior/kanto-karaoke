@@ -501,16 +501,39 @@ public class ImpostorGameService {
         game.setWordRound(1);
         distributeWordsForAlivePlayers(game, players);
 
+        // Inicia metade dos equipamentos já prejudicados (SABOTADO) para ação imediata dos tripulantes!
+        Instant now = Instant.now();
+        List<ImpostorGameEquipment> gameEquipments = gameEquipmentRepository.findByGameIdOrderByIdAsc(gameId);
+        List<String> initiallyDamagedNames = new ArrayList<>();
+        if (!gameEquipments.isEmpty()) {
+            List<ImpostorGameEquipment> shuffledEquip = new ArrayList<>(gameEquipments);
+            Collections.shuffle(shuffledEquip);
+            int damagedCount = Math.max(1, shuffledEquip.size() / 2);
+            for (int i = 0; i < damagedCount; i++) {
+                ImpostorGameEquipment ge = shuffledEquip.get(i);
+                ge.setStatus(ImpostorEquipmentStatus.SABOTADO);
+                ge.setSabotagedAt(now);
+                gameEquipmentRepository.save(ge);
+                initiallyDamagedNames.add(ge.getEquipment().getName());
+            }
+        }
+
         game.setStatus(ImpostorGameStatus.EM_ANDAMENTO);
-        game.setStartedAt(Instant.now());
+        game.setStartedAt(now);
         gameRepository.save(game);
 
+        String damagedText = initiallyDamagedNames.isEmpty()
+                ? ""
+                : " ALERTA: " + initiallyDamagedNames.size() + " equipamento(s) iniciaram com defeito ("
+                        + String.join(", ", initiallyDamagedNames) + ")! Escaneie os QR Codes para reparar!";
+
         recordEvent(game, "GAME_STARTED", admin.getUser(), null,
-                "Partida iniciada com " + players.size() + " jogadores e " + game.getImpostorCount() + " impostor(es)!",
+                "Partida iniciada com " + players.size() + " jogadores e " + game.getImpostorCount() + " impostor(es)!" + damagedText,
                 "Papéis e palavras distribuídos na rodada 1.", true);
 
         ImpostorPublicGameState state = buildPublicState(game);
-        publishImpostor("IMPOSTOR_GAME_STARTED", game, "Partida de Impostor iniciada! Veja seu papel secreto.", state);
+        publishImpostor("IMPOSTOR_GAME_STARTED", game,
+                "Partida iniciada!" + damagedText, state);
         publishLobbyAnnouncement(groupId, admin.getUser().getDisplayName(), false, 0, "");
         return state;
     }
@@ -629,6 +652,8 @@ public class ImpostorGameService {
         targetEq.setSabotagedBy(actor.getUser());
         targetEq.setSabotageScheduledAt(now);
         targetEq.setSabotageActivatesAt(now.plusSeconds(delaySeconds));
+        targetEq.setRepairingBy(null);
+        targetEq.setRepairStartedAt(null);
         gameEquipmentRepository.save(targetEq);
 
         // Private admin-only audit (equipment remains visually OPERACIONAL until timer fires!)
@@ -637,7 +662,9 @@ public class ImpostorGameService {
                 actor.getUser().getDisplayName() + " programou sabotagem em " + targetEq.getEquipment().getName() + " para +" + delaySeconds + "s.",
                 false);
 
-        return buildPublicState(game);
+        ImpostorPublicGameState state = buildPublicState(game);
+        publishImpostor("IMPOSTOR_MAP_UPDATED", game, actor.getUser().getDisplayName() + " saiu de " + targetEq.getEquipment().getName(), state);
+        return state;
     }
 
     // ===== QR Code Equipment Scan & Repair =====
@@ -685,12 +712,33 @@ public class ImpostorGameService {
 
         boolean inPlay = game.getStatus() == ImpostorGameStatus.EM_ANDAMENTO;
         boolean canRepair = participating && alive && inPlay && ge.getStatus() == ImpostorEquipmentStatus.SABOTADO;
-        boolean hasPendingSabotage = gameEquipmentRepository.findByGameIdOrderByIdAsc(game.getId()).stream()
+        List<ImpostorGameEquipment> allGameEquips = gameEquipmentRepository.findByGameIdOrderByIdAsc(game.getId());
+        boolean hasPendingSabotage = allGameEquips.stream()
                 .anyMatch(item -> item.getStatus() == ImpostorEquipmentStatus.SABOTAGEM_PROGRAMADA);
         boolean canSabotage = participating && alive && inPlay
                 && me.getRole() == ImpostorRole.IMPOSTOR
                 && ge.getStatus() == ImpostorEquipmentStatus.OPERACIONAL
                 && !hasPendingSabotage;
+
+        // Mostra o jogador ao vivo neste equipamento no mapa da TV assim que ele lê o QR Code!
+        if (participating && alive && inPlay) {
+            Instant scanNow = Instant.now();
+            for (ImpostorGameEquipment other : allGameEquips) {
+                if (!other.getId().equals(ge.getId())
+                        && other.getRepairingBy() != null
+                        && other.getRepairingBy().getId().equals(userId)) {
+                    other.setRepairingBy(null);
+                    other.setRepairStartedAt(null);
+                    gameEquipmentRepository.save(other);
+                }
+            }
+            ge.setRepairingBy(me.getUser());
+            ge.setRepairStartedAt(scanNow);
+            gameEquipmentRepository.saveAndFlush(ge);
+            ImpostorPublicGameState liveState = buildPublicState(game);
+            publishImpostor("IMPOSTOR_PLAYER_AT_EQUIPMENT", game,
+                    me.getUser().getDisplayName() + " acessou " + equipment.getName(), liveState);
+        }
 
         List<ImpostorRepairOptionView> options = List.of();
         String message;
@@ -1197,12 +1245,16 @@ public class ImpostorGameService {
                 })
                 .toList();
 
+        Instant presenceCutoff = Instant.now().minusSeconds(60);
         List<ImpostorPublicEquipmentView> equipmentViews = gameEquipmentRepository.findByGameIdOrderByIdAsc(game.getId()).stream()
                 .map(ge -> {
                     // Mask SABOTAGEM_PROGRAMADA as OPERACIONAL publicly!
                     ImpostorEquipmentStatus publicStatus = ge.getStatus() == ImpostorEquipmentStatus.SABOTAGEM_PROGRAMADA
                             ? ImpostorEquipmentStatus.OPERACIONAL
                             : ge.getStatus();
+                    boolean presenceActive = ge.getRepairingBy() != null
+                            && ge.getRepairStartedAt() != null
+                            && ge.getRepairStartedAt().isAfter(presenceCutoff);
                     return new ImpostorPublicEquipmentView(
                             ge.getId(),
                             ge.getEquipment().getId(),
@@ -1211,7 +1263,9 @@ public class ImpostorGameService {
                             ge.getEquipment().getDescription(),
                             publicStatus,
                             ge.getSabotagedAt(),
-                            ge.getRepairingBy() != null ? ge.getRepairingBy().getDisplayName() : null
+                            presenceActive ? ge.getRepairingBy().getId() : null,
+                            presenceActive ? ge.getRepairingBy().getDisplayName() : null,
+                            presenceActive ? ge.getRepairStartedAt() : null
                     );
                 })
                 .toList();

@@ -63,7 +63,9 @@ export interface ImpostorPublicEquipment {
   description: string | null;
   status: ImpostorEquipmentStatus;
   sabotagedAt: string | null;
+  repairingByUserId: number | null;
   repairingByDisplayName: string | null;
+  repairStartedAt: string | null;
 }
 
 export interface ImpostorPublicElimination {

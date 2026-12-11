@@ -1,21 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Clock,
   Music4,
   Shield,
-  Skull,
   Trophy,
   Users,
+  Volume2,
+  VolumeX,
   Vote,
   Wrench,
   X,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { GroupDetail, QueueItem } from '../types/api';
-import type { ImpostorPublicGameState } from '../types/impostor';
+import type { ImpostorGameStatus, ImpostorPublicGameState } from '../types/impostor';
+import {
+  playEliminationSound,
+  playEquipmentScanSound,
+  playMatchStartSound,
+  playMeetingSound,
+  playRepairSuccessSound,
+  playSabotageAlarmSound,
+  playVictorySound,
+  playVotingResultSound,
+} from '../utils/impostorSounds';
 import { BrandLogo } from './BrandLogo';
+import { CrewmateAvatar } from './CrewmateAvatar';
 import { EqualizerBars } from './EqualizerBars';
+import { TvImpostorMap } from './TvImpostorMap';
 
 interface TvImpostorStageProps {
   group: GroupDetail;
@@ -27,8 +40,8 @@ interface TvImpostorStageProps {
 
 /**
  * Modo TV do Impostor — exibe anúncios, cronômetros, status dos equipamentos,
- * eliminações (SEM dono da palavra), votações e resultado final, mantendo o
- * player de música montado e tocando normalmente em segundo plano.
+ * bonecos estilo Among Us, efeitos sonoros das ações, eliminações (SEM dono da palavra),
+ * votações e resultado final, mantendo o player de música tocando normalmente em segundo plano.
  */
 export function TvImpostorStage({
   group,
@@ -38,6 +51,60 @@ export function TvImpostorStage({
   onDismiss,
 }: TvImpostorStageProps) {
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  const prevStatusRef = useRef<ImpostorGameStatus | null>(null);
+  const prevSabotagedCountRef = useRef<number | null>(null);
+  const prevPresenceSigRef = useRef<string>('');
+
+  const alivePlayers = game.players.filter((p) => p.alive);
+  const sabotagedEquipments = game.equipments.filter((e) => e.status === 'SABOTADO');
+  const sabotagedCount = sabotagedEquipments.length;
+  const presenceSignature = game.equipments
+    .map((e) => `${e.gameEquipmentId}:${e.repairingByUserId ?? ''}`)
+    .join('|');
+
+  // Dispara efeitos sonoros na TV para cada ação/transição do jogo
+  useEffect(() => {
+    const prevStatus = prevStatusRef.current;
+    const prevSabotaged = prevSabotagedCountRef.current;
+    const prevPresence = prevPresenceSigRef.current;
+
+    if (soundEnabled && prevStatus !== null) {
+      if (prevStatus !== game.status) {
+        if (game.status === 'EM_ANDAMENTO' && (prevStatus === 'LOBBY' || prevStatus === 'DISTRIBUINDO_PAPEIS')) {
+          playMatchStartSound();
+          if (sabotagedCount > 0) {
+            window.setTimeout(() => playSabotageAlarmSound(), 950);
+          }
+        } else if (game.status === 'ELIMINACAO') {
+          playEliminationSound();
+        } else if (game.status === 'REUNIAO') {
+          playMeetingSound();
+        } else if (game.status === 'RESULTADO_VOTACAO') {
+          playVotingResultSound();
+        } else if (game.status === 'FINALIZADA') {
+          playVictorySound(game.winnerTeam);
+        }
+      } else if (game.status === 'EM_ANDAMENTO' && prevSabotaged !== null) {
+        if (sabotagedCount > prevSabotaged) {
+          playSabotageAlarmSound();
+        } else if (sabotagedCount < prevSabotaged) {
+          playRepairSuccessSound();
+        } else if (
+          prevPresence &&
+          prevPresence !== presenceSignature &&
+          game.equipments.some((e) => Boolean(e.repairingByUserId))
+        ) {
+          playEquipmentScanSound();
+        }
+      }
+    }
+
+    prevStatusRef.current = game.status;
+    prevSabotagedCountRef.current = sabotagedCount;
+    prevPresenceSigRef.current = presenceSignature;
+  }, [game.status, game.winnerTeam, game.equipments, sabotagedCount, presenceSignature, soundEnabled]);
 
   useEffect(() => {
     const update = () => {
@@ -52,9 +119,6 @@ export function TvImpostorStage({
     const id = window.setInterval(update, 500);
     return () => window.clearInterval(id);
   }, [game.phaseEndsAt]);
-
-  const alivePlayers = game.players.filter((p) => p.alive);
-  const sabotagedEquipments = game.equipments.filter((e) => e.status === 'SABOTADO');
 
   return (
     <div className="fixed inset-0 z-40 bg-[#07070D]/95 backdrop-blur-md text-white flex flex-col overflow-hidden">
@@ -81,6 +145,20 @@ export function TvImpostorStage({
               {secondsLeft}s
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => setSoundEnabled((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer transition-colors ${
+              soundEnabled
+                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                : 'border-white/15 bg-white/5 text-zinc-400 hover:text-white'
+            }`}
+            title={soundEnabled ? 'Mutar efeitos sonoros do jogo na TV' : 'Ativar efeitos sonoros do jogo na TV'}
+          >
+            {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            <span className="hidden sm:inline">{soundEnabled ? 'Sons: Ligado' : 'Sons: Mudo'}</span>
+          </button>
 
           {currentSong && (
             <div className="hidden lg:flex items-center gap-2.5 rounded-2xl border border-cyan-500/30 bg-cyan-500/10 px-3.5 py-2 max-w-xs">
@@ -112,7 +190,14 @@ export function TvImpostorStage({
       <main className="flex-1 min-h-0 p-6 flex flex-col justify-center overflow-hidden">
         {game.status === 'ELIMINACAO' && game.latestElimination ? (
           <div className="max-w-4xl mx-auto text-center space-y-6">
-            <Skull className="h-24 w-24 text-rose-500 mx-auto animate-bounce" />
+            <div className="flex justify-center">
+              <CrewmateAvatar
+                userId={game.latestElimination.eliminatedUserId}
+                alive={false}
+                size="xl"
+                className="animate-bounce"
+              />
+            </div>
             <p className="text-sm font-extrabold uppercase tracking-[0.35em] text-rose-300">
               Eliminação Detectada
             </p>
@@ -131,7 +216,13 @@ export function TvImpostorStage({
           </div>
         ) : game.status === 'RESULTADO_VOTACAO' && game.currentMeeting ? (
           <div className="max-w-4xl mx-auto text-center space-y-6">
-            <Vote className="h-20 w-20 text-indigo-400 mx-auto" />
+            {game.currentMeeting.ejectedUserId ? (
+              <div className="flex justify-center">
+                <CrewmateAvatar userId={game.currentMeeting.ejectedUserId} alive={false} size="xl" />
+              </div>
+            ) : (
+              <Vote className="h-20 w-20 text-indigo-400 mx-auto" />
+            )}
             <p className="text-sm font-extrabold uppercase tracking-[0.3em] text-indigo-300">
               Resultado da Votação
             </p>
@@ -181,12 +272,13 @@ export function TvImpostorStage({
               {game.players.map((p) => (
                 <span
                   key={p.userId}
-                  className={`rounded-2xl border px-4 py-2 text-sm font-bold ${
+                  className={`inline-flex items-center gap-2 rounded-2xl border px-4 py-2 text-sm font-bold ${
                     p.revealedRole === 'IMPOSTOR'
                       ? 'border-rose-400/50 bg-rose-500/20 text-rose-200'
                       : 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
                   }`}
                 >
+                  <CrewmateAvatar userId={p.userId} alive={p.alive} size="sm" />
                   {p.displayName} • {p.revealedRole ?? (p.alive ? 'Vivo' : 'Eliminado')}
                 </span>
               ))}
@@ -206,8 +298,9 @@ export function TvImpostorStage({
               {alivePlayers.map((p) => (
                 <div
                   key={p.userId}
-                  className="rounded-2xl border border-white/15 bg-white/[0.06] px-5 py-3 text-lg font-bold text-white"
+                  className="inline-flex items-center gap-2.5 rounded-2xl border border-white/15 bg-white/[0.06] px-5 py-3 text-lg font-bold text-white"
                 >
+                  <CrewmateAvatar userId={p.userId} alive={true} size="md" />
                   {p.displayName}
                 </div>
               ))}
@@ -216,17 +309,17 @@ export function TvImpostorStage({
         ) : (
           /* LOBBY / DISTRIBUINDO_PAPEIS / EM_ANDAMENTO */
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full min-h-0">
-            {/* Equipments Panel */}
-            <div className="lg:col-span-8 rounded-3xl border border-white/[0.09] bg-[#10101D] p-6 flex flex-col min-h-0">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="font-display text-2xl font-extrabold text-white flex items-center gap-2.5">
-                  <Wrench className="h-6 w-6 text-rose-400" />
-                  Status dos Equipamentos
+            {/* Mapa Tático da Nave (Estilo Among Us) */}
+            <div className="lg:col-span-9 rounded-3xl border border-white/[0.09] bg-[#10101D] p-4 sm:p-5 flex flex-col min-h-0">
+              <div className="flex items-center justify-between mb-3 gap-3 shrink-0">
+                <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2.5">
+                  <Wrench className="h-5 w-5 text-rose-400" />
+                  Mapa da Nave • Ao Vivo
                 </h2>
                 {sabotagedEquipments.length > 0 ? (
-                  <span className="inline-flex items-center gap-2 rounded-full bg-rose-500/25 border border-rose-400/50 px-4 py-1.5 text-sm font-extrabold text-rose-200 animate-pulse">
+                  <span className="inline-flex items-center gap-2 rounded-full bg-rose-500/25 border border-rose-400/50 px-4 py-1.5 text-xs sm:text-sm font-extrabold text-rose-200 animate-pulse">
                     <AlertTriangle className="h-4 w-4" />
-                    ALERTA: {sabotagedEquipments.length} SABOTADO(S)!
+                    ALERTA: {sabotagedEquipments.length} COM DEFEITO!
                   </span>
                 ) : (
                   <span className="rounded-full bg-emerald-500/15 border border-emerald-400/35 px-4 py-1 text-xs font-bold text-emerald-300">
@@ -235,45 +328,27 @@ export function TvImpostorStage({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 overflow-y-auto">
-                {game.equipments.map((eq) => {
-                  const sabotaged = eq.status === 'SABOTADO';
-                  return (
-                    <div
-                      key={eq.gameEquipmentId}
-                      className={`rounded-2xl border p-4 flex flex-col justify-between gap-2 ${
-                        sabotaged
-                          ? 'border-rose-500 bg-rose-600/25 animate-pulse'
-                          : 'border-white/[0.08] bg-[#161626]'
-                      }`}
-                    >
-                      <div>
-                        <p className="font-mono text-xs text-zinc-400">{eq.code}</p>
-                        <p className="font-display text-lg font-extrabold text-white mt-0.5">
-                          {eq.name}
-                        </p>
-                      </div>
-                      <span
-                        className={`self-start rounded-full px-3 py-1 text-xs font-extrabold ${
-                          sabotaged
-                            ? 'bg-rose-500 text-white'
-                            : 'bg-emerald-500/20 text-emerald-300'
-                        }`}
-                      >
-                        {sabotaged ? 'SABOTADO — ESCANEIE O QR!' : 'OPERACIONAL'}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+              {game.status === 'EM_ANDAMENTO' && sabotagedEquipments.length > 0 && (
+                <div className="mb-3 rounded-2xl border border-rose-500/60 bg-rose-600/20 px-4 py-2.5 flex items-center gap-3 text-xs sm:text-sm font-bold text-rose-100 shrink-0">
+                  <AlertTriangle className="h-5 w-5 text-rose-300 shrink-0 animate-pulse" />
+                  <span className="truncate">
+                    Escaneiem o QR Code para reparar:{' '}
+                    <strong className="text-white">
+                      {sabotagedEquipments.map((e) => e.name).join(', ')}
+                    </strong>
+                  </span>
+                </div>
+              )}
+
+              <TvImpostorMap equipments={game.equipments} players={game.players} />
             </div>
 
-            {/* Right Column: Players + Events + QR */}
-            <div className="lg:col-span-4 flex flex-col gap-4 min-h-0">
+            {/* Right Column: Players + QR */}
+            <div className="lg:col-span-3 flex flex-col gap-4 min-h-0">
               <div className="rounded-3xl border border-white/[0.09] bg-[#10101D] p-5 flex-1 min-h-0 flex flex-col">
                 <h3 className="font-display text-lg font-bold text-white flex items-center gap-2 mb-3">
                   <Users className="h-5 w-5 text-violet-400" />
-                  Jogadores ({alivePlayers.length}/{game.players.length} vivos)
+                  Tripulação ({alivePlayers.length}/{game.players.length} vivos)
                 </h3>
                 <div className="flex-1 overflow-y-auto space-y-2 pr-1">
                   {game.players.map((p) => (
@@ -285,9 +360,12 @@ export function TvImpostorStage({
                           : 'border-rose-500/25 bg-rose-950/25 opacity-70'
                       }`}
                     >
-                      <span className={`font-bold ${p.alive ? 'text-white' : 'text-zinc-400 line-through'}`}>
-                        {p.displayName}
-                      </span>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <CrewmateAvatar userId={p.userId} alive={p.alive} size="sm" />
+                        <span className={`font-bold truncate ${p.alive ? 'text-white' : 'text-zinc-400 line-through'}`}>
+                          {p.displayName}
+                        </span>
+                      </div>
                       <span className={p.alive ? 'text-emerald-400 text-xs font-bold' : 'text-rose-400 text-xs font-bold'}>
                         {p.alive ? 'Vivo' : 'Eliminado'}
                       </span>

@@ -15,7 +15,6 @@ import {
   Printer,
   QrCode,
   Shield,
-  Skull,
   Sparkles,
   Trophy,
   Tv,
@@ -28,6 +27,7 @@ import {
 } from 'lucide-react';
 import { ApiError } from '../api/client';
 import { impostorApi } from '../api/impostorClient';
+import { CrewmateAvatar } from '../components/CrewmateAvatar';
 import { useGroupContext } from '../components/GroupLayout';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -161,12 +161,19 @@ export function ImpostorPage() {
         setMySecret(null);
       }
       if (
+        event.type === 'IMPOSTOR_GAME_STARTED' ||
         event.type === 'IMPOSTOR_SABOTAGE_ACTIVATED' ||
         event.type === 'IMPOSTOR_PLAYER_ELIMINATED' ||
+        event.type === 'IMPOSTOR_ELIMINATION' ||
         event.type === 'IMPOSTOR_VOTING_RESULT' ||
         event.type === 'IMPOSTOR_GAME_FINISHED'
       ) {
-        notify(event.message, event.type === 'IMPOSTOR_SABOTAGE_ACTIVATED' ? 'error' : 'info');
+        notify(
+          event.message,
+          event.type === 'IMPOSTOR_SABOTAGE_ACTIVATED' || event.type === 'IMPOSTOR_GAME_STARTED'
+            ? 'error'
+            : 'info'
+        );
       }
       if (event.type === 'IMPOSTOR_VOTING_STARTED') {
         setSelectedVoteTarget(null);
@@ -719,6 +726,7 @@ export function ImpostorPage() {
                     key={p.userId}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-white"
                   >
+                    <CrewmateAvatar userId={p.userId} alive={true} size="xs" />
                     {p.displayName}
                     {isAdmin && p.userId !== user?.id && (
                       <button
@@ -952,10 +960,48 @@ export function ImpostorPage() {
             </section>
           )}
 
+          {/* ALERTA DESTACADO DE EQUIPAMENTOS PREJUDICADOS / SABOTADOS */}
+          {game.status === 'EM_ANDAMENTO' && sabotagedCount > 0 && (
+            <section className="rounded-3xl border-2 border-rose-500/70 bg-gradient-to-r from-rose-950/75 via-rose-900/40 to-[#18121E] p-4 sm:p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="h-6 w-6 text-rose-400 shrink-0 mt-0.5 animate-pulse" />
+                <div className="space-y-1 flex-1">
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-rose-300">
+                    Alerta de Emergência • {sabotagedCount} equipamento(s) precisam de reparo!
+                  </p>
+                  <p className="text-sm text-zinc-100">
+                    Vá até as etiquetas físicas e escaneie o QR Code para reparar os equipamentos danificados:
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {game.equipments
+                  .filter((e) => e.status === 'SABOTADO')
+                  .map((eq) => (
+                    <Link
+                      key={eq.gameEquipmentId}
+                      to={`/equipamento/${eq.code}`}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 px-3 py-1.5 text-xs font-extrabold text-white transition-colors"
+                    >
+                      <Wrench className="h-3.5 w-3.5" />
+                      {eq.name} ({eq.code})
+                    </Link>
+                  ))}
+              </div>
+            </section>
+          )}
+
           {/* PHASE SPECIFIC BANNER */}
           {game.status === 'ELIMINACAO' && game.latestElimination && (
             <section className="rounded-3xl border-2 border-rose-500 bg-gradient-to-b from-rose-950/80 to-[#14141F] p-6 text-center space-y-3">
-              <Skull className="h-14 w-14 text-rose-400 mx-auto animate-bounce" />
+              <div className="flex justify-center">
+                <CrewmateAvatar
+                  userId={game.latestElimination.eliminatedUserId}
+                  alive={false}
+                  size="lg"
+                  className="animate-bounce"
+                />
+              </div>
               <p className="text-xs font-bold uppercase tracking-[0.25em] text-rose-300">
                 Alerta de Eliminação
               </p>
@@ -1033,12 +1079,13 @@ export function ImpostorPage() {
                           key={p.userId}
                           type="button"
                           onClick={() => setSelectedVoteTarget(p.userId)}
-                          className={`rounded-2xl border px-4 py-3 text-left font-bold text-sm transition-all cursor-pointer ${
+                          className={`rounded-2xl border px-4 py-3 text-left font-bold text-sm transition-all cursor-pointer flex items-center gap-2.5 ${
                             selectedVoteTarget === p.userId
                               ? 'border-fuchsia-400 bg-fuchsia-500/25 text-white'
                               : 'border-white/[0.1] bg-[#0D0D15] text-zinc-200 hover:border-white/[0.25]'
                           }`}
                         >
+                          <CrewmateAvatar userId={p.userId} alive={true} size="sm" />
                           {p.displayName}
                         </button>
                       ))}
@@ -1235,9 +1282,12 @@ export function ImpostorPage() {
                           : 'border-rose-500/20 bg-rose-950/20 opacity-75'
                       }`}
                     >
-                      <span className={`font-bold ${p.alive ? 'text-white' : 'text-zinc-400 line-through'}`}>
-                        {p.displayName}
-                      </span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CrewmateAvatar userId={p.userId} alive={p.alive} size="xs" />
+                        <span className={`font-bold truncate ${p.alive ? 'text-white' : 'text-zinc-400 line-through'}`}>
+                          {p.displayName}
+                        </span>
+                      </div>
                       <div className="flex items-center gap-1.5">
                         {p.revealedRole && (
                           <span

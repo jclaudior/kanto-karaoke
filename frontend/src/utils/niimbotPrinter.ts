@@ -143,8 +143,8 @@ export async function renderEquipmentLabelCanvas(
   ctx.lineWidth = Math.max(2, Math.round(width / 192));
   ctx.strokeRect(pad, pad, width - pad * 2, height - pad * 2);
 
-  // QR Code grande à esquerda (máxima legibilidade!)
-  const qrSize = Math.round(height - pad * 4);
+  // QR Code grande à esquerda (máxima legibilidade com respiro para o nome à direita)
+  const qrSize = Math.round(height - pad * 4.4);
   const qrCanvas = document.createElement('canvas');
   await QRCode.toCanvas(qrCanvas, params.qrUrl, {
     width: qrSize,
@@ -153,58 +153,85 @@ export async function renderEquipmentLabelCanvas(
     color: { dark: '#000000', light: '#FFFFFF' },
   });
 
-  const qrX = pad * 2;
+  const qrX = Math.round(pad * 1.8);
   const qrY = Math.round((height - qrSize) / 2);
   ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
 
   // Coluna de texto à direita
-  const textX = qrX + qrSize + Math.round(width * 0.035);
-  const maxTextWidth = width - textX - pad * 2;
+  const textX = qrX + qrSize + Math.round(width * 0.028);
+  const maxTextWidth = width - textX - Math.round(pad * 1.8);
 
   ctx.fillStyle = '#000000';
   ctx.textBaseline = 'top';
 
   // Badge KANTO IMPOSTOR
-  const badgeH = Math.round(height * 0.14);
+  const badgeH = Math.round(height * 0.13);
   ctx.fillRect(textX, qrY, maxTextWidth, badgeH);
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `900 ${Math.round(height * 0.075)}px sans-serif`;
-  ctx.fillText('KANTO • IMPOSTOR', textX + 6, qrY + Math.round(badgeH * 0.22), maxTextWidth - 12);
+  ctx.font = `900 ${Math.round(height * 0.07)}px sans-serif`;
+  ctx.fillText('KANTO • IMPOSTOR', textX + 5, qrY + Math.round(badgeH * 0.22), maxTextWidth - 10);
 
-  // Nome do equipamento (quebra em até 2 linhas)
-  ctx.fillStyle = '#000000';
-  const titleFontSize = Math.round(height * 0.105);
-  ctx.font = `800 ${titleFontSize}px sans-serif`;
-  const words = params.equipmentName.trim().split(/\s+/);
-  const lines: string[] = [];
-  let current = '';
-  for (const word of words) {
-    const test = current ? `${current} ${word}` : word;
-    if (ctx.measureText(test).width > maxTextWidth && current) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = test;
+  // Posição reservada no rodapé para código + legenda
+  const codeFontSize = Math.round(height * 0.082);
+  const codeY = height - pad * 2 - Math.round(height * 0.2);
+
+  // Área útil vertical para o nome completo do equipamento (sem cortar nenhuma palavra!)
+  const titleTopY = qrY + badgeH + Math.round(height * 0.045);
+  const availableTitleH = Math.max(24, codeY - titleTopY - Math.round(height * 0.035));
+
+  const words = params.equipmentName.trim().split(/\s+/).filter(Boolean);
+  const wrapWords = (fontSize: number): string[] => {
+    ctx.font = `800 ${fontSize}px sans-serif`;
+    const wrapped: string[] = [];
+    let current = '';
+    for (const word of words) {
+      const test = current ? `${current} ${word}` : word;
+      if (ctx.measureText(test).width > maxTextWidth && current) {
+        wrapped.push(current);
+        current = word;
+      } else {
+        current = test;
+      }
     }
-  }
-  if (current) lines.push(current);
+    if (current) wrapped.push(current);
+    return wrapped;
+  };
 
-  let cursorY = qrY + badgeH + Math.round(height * 0.06);
-  for (const line of lines.slice(0, 2)) {
+  // Auto-ajusta a fonte para garantir que TODAS as palavras caibam na altura e largura disponíveis
+  let chosenFontSize = Math.round(height * 0.105);
+  let chosenLines = wrapWords(chosenFontSize);
+  const minFontSize = Math.max(11, Math.round(height * 0.056));
+
+  while (chosenFontSize > minFontSize) {
+    const lineH = Math.round(chosenFontSize * 1.15);
+    const totalH = chosenLines.length * lineH;
+    const widestLine = Math.max(...chosenLines.map((l) => ctx.measureText(l).width), 0);
+    if (totalH <= availableTitleH && widestLine <= maxTextWidth) {
+      break;
+    }
+    chosenFontSize -= 2;
+    chosenLines = wrapWords(chosenFontSize);
+  }
+
+  ctx.fillStyle = '#000000';
+  ctx.font = `800 ${chosenFontSize}px sans-serif`;
+  const finalLineH = Math.round(chosenFontSize * 1.15);
+  const blockH = chosenLines.length * finalLineH;
+  // Centraliza verticalmente o bloco do título na área útil
+  let cursorY = titleTopY + Math.max(0, Math.floor((availableTitleH - blockH) / 2));
+  for (const line of chosenLines) {
     ctx.fillText(line, textX, cursorY, maxTextWidth);
-    cursorY += Math.round(titleFontSize * 1.18);
+    cursorY += finalLineH;
   }
 
   // Código permanente
-  const codeFontSize = Math.round(height * 0.085);
   ctx.font = `700 ${codeFontSize}px monospace`;
-  const codeY = height - pad * 2 - Math.round(height * 0.21);
   ctx.fillText(params.equipmentCode, textX, codeY, maxTextWidth);
 
   // Texto curto de identificação
-  const subFontSize = Math.round(height * 0.058);
+  const subFontSize = Math.round(height * 0.056);
   ctx.font = `600 ${subFontSize}px sans-serif`;
-  ctx.fillText('Escaneie para interagir', textX, codeY + Math.round(codeFontSize * 1.2), maxTextWidth);
+  ctx.fillText('Escaneie para interagir', textX, codeY + Math.round(codeFontSize * 1.18), maxTextWidth);
 
   return canvas.toDataURL('image/png');
 }

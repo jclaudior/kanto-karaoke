@@ -145,13 +145,29 @@ class ImpostorGameIntegrationTest {
                     .andExpect(status().isOk());
         }
 
-        // Start game -> transitions through DISTRIBUINDO_PAPEIS and enters EM_ANDAMENTO
+        // Start game -> transitions through DISTRIBUINDO_PAPEIS and enters EM_ANDAMENTO with half equipments already SABOTADO
         MvcResult startRes = mockMvc.perform(post("/api/groups/{id}/impostor/games/{gameId}/start", groupId, gameId)
                         .session(admin.session()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("EM_ANDAMENTO"))
                 .andReturn();
         String publicStartBody = startRes.getResponse().getContentAsString();
+        JsonNode startJson = objectMapper.readTree(publicStartBody);
+
+        // Verify half of the 6 equipments started SABOTADO (3) and half OPERACIONAL (3)
+        List<String> operationalCodes = new ArrayList<>();
+        int initiallySabotaged = 0;
+        for (JsonNode eqNode : startJson.get("equipments")) {
+            if ("SABOTADO".equals(eqNode.get("status").asText())) {
+                initiallySabotaged++;
+            } else if ("OPERACIONAL".equals(eqNode.get("status").asText())) {
+                operationalCodes.add(eqNode.get("code").asText());
+            }
+        }
+        assertThat(initiallySabotaged).isEqualTo(3);
+        assertThat(operationalCodes).hasSize(3);
+        eq1Code = operationalCodes.get(0);
+        eq2Code = operationalCodes.get(1);
 
         // Inspect each player's private secret (/me) and verify ZERO secrets leaked in public state
         RegisteredUser impostor = null;

@@ -127,7 +127,9 @@ public final class ImpostorDtos {
             String description,
             ImpostorEquipmentStatus status, // SABOTAGEM_PROGRAMADA is masked as OPERACIONAL publicly!
             Instant sabotagedAt,
-            String repairingByDisplayName
+            Long repairingByUserId,
+            String repairingByDisplayName,
+            Instant repairStartedAt
     ) {}
 
     public record ImpostorPublicEliminationView(

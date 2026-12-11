@@ -510,20 +510,32 @@ export function ImpostorPrintPage() {
               className="inline-flex items-center gap-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-50 px-4 py-2.5 text-xs font-extrabold text-white cursor-pointer"
             >
               {printing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
-              Imprimir selecionada
+              Imprimir individual
             </button>
 
             <button
               type="button"
-              disabled={printing || selectedIds.length === 0 || !btAvailable}
-              onClick={() =>
-                executePrintList(equipments.filter((e) => selectedIds.includes(e.id)))
-              }
-              className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 px-4 py-2.5 text-xs font-bold text-emerald-200 cursor-pointer"
+              disabled={printing || equipments.filter((e) => e.active).length === 0 || !btAvailable}
+              onClick={() => executePrintList(equipments.filter((e) => e.active))}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 px-4 py-2.5 text-xs font-extrabold text-black cursor-pointer"
             >
-              <QrCode className="h-4 w-4" />
-              Imprimir lote ({selectedIds.length})
+              {printing ? <Loader2 className="h-4 w-4 animate-spin" /> : <QrCode className="h-4 w-4" />}
+              Reimprimir todas ({equipments.filter((e) => e.active).length})
             </button>
+
+            {selectedIds.length > 0 && selectedIds.length !== equipments.filter((e) => e.active).length && (
+              <button
+                type="button"
+                disabled={printing || !btAvailable}
+                onClick={() =>
+                  executePrintList(equipments.filter((e) => selectedIds.includes(e.id)))
+                }
+                className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 px-4 py-2.5 text-xs font-bold text-emerald-200 cursor-pointer"
+              >
+                <QrCode className="h-4 w-4" />
+                Imprimir marcadas ({selectedIds.length})
+              </button>
+            )}
 
             {failedCount > 0 && !printing && (
               <button
