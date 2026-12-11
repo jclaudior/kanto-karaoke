@@ -45,6 +45,8 @@ interface YTPlayerInstance {
   playVideo: () => void;
   pauseVideo: () => void;
   destroy: () => void;
+  getVolume?: () => number;
+  setVolume?: (volume: number) => void;
 }
 
 declare global {
@@ -126,6 +128,43 @@ export function TvPage() {
   const previousSongIdRef = useRef<number | null>(null);
   const previousEffectiveModeRef = useRef<QueueMode | null>(null);
   const startingModeRef = useRef<QueueMode | null>(null);
+  const savedMusicVolumeRef = useRef<number | null>(null);
+  const duckRestoreTimerRef = useRef<number | null>(null);
+
+  // Audio ducking: abaixa temporariamente o volume do YouTube durante sons do jogo na TV e restaura suavemente (sem pausar a música!)
+  const duckMusicForSound = useCallback((durationMs = 2000) => {
+    const player = playerRef.current;
+    if (!player || typeof player.setVolume !== 'function') return;
+    try {
+      if (savedMusicVolumeRef.current === null) {
+        const currentVol = typeof player.getVolume === 'function' ? player.getVolume() : 100;
+        savedMusicVolumeRef.current = currentVol > 20 ? currentVol : 100;
+      }
+      player.setVolume(15);
+      if (duckRestoreTimerRef.current !== null) {
+        window.clearTimeout(duckRestoreTimerRef.current);
+      }
+      duckRestoreTimerRef.current = window.setTimeout(() => {
+        const target = savedMusicVolumeRef.current ?? 100;
+        const steps = [0.4, 0.7, 1.0];
+        steps.forEach((ratio, idx) => {
+          window.setTimeout(() => {
+            try {
+              playerRef.current?.setVolume?.(Math.round(15 + (target - 15) * ratio));
+            } catch {
+              // ignore
+            }
+            if (idx === steps.length - 1) {
+              savedMusicVolumeRef.current = null;
+            }
+          }, idx * 140);
+        });
+        duckRestoreTimerRef.current = null;
+      }, Math.max(800, durationMs));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const loadState = useCallback(async () => {
     if (!groupId || Number.isNaN(groupId)) {
@@ -1191,6 +1230,7 @@ export function TvPage() {
             currentSong={currentSong}
             shareUrl={shareUrl}
             onDismiss={() => setImpostorDismissedGameId(impostorState.gameId)}
+            onDuckMusic={duckMusicForSound}
           />
         )}
     </div>

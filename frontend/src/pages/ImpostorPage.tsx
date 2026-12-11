@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
   Biohazard,
+  Camera,
   CheckCircle2,
   Clock,
   Eye,
@@ -28,6 +29,7 @@ import {
 import { ApiError } from '../api/client';
 import { impostorApi } from '../api/impostorClient';
 import { CrewmateAvatar } from '../components/CrewmateAvatar';
+import { QrScannerModal } from '../components/QrScannerModal';
 import { useGroupContext } from '../components/GroupLayout';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -80,6 +82,7 @@ export function ImpostorPage() {
   const { group, tvControl, toggleShowGamesOnTv } = useGroupContext();
   const { user } = useAuth();
   const { notify } = useToast();
+  const navigate = useNavigate();
   const isAdmin = group.myRole === 'ADMIN';
 
   const [game, setGame] = useState<ImpostorPublicGameState | null>(null);
@@ -95,6 +98,7 @@ export function ImpostorPage() {
   // Vote selection
   const [selectedVoteTarget, setSelectedVoteTarget] = useState<number | 'SKIP' | null>(null);
   const [testPlayerName, setTestPlayerName] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   // Create Game Form (Admin)
   const [creatingMode, setCreatingMode] = useState(false);
@@ -967,29 +971,38 @@ export function ImpostorPage() {
           {/* ALERTA DESTACADO DE EQUIPAMENTOS PREJUDICADOS / SABOTADOS */}
           {game.status === 'EM_ANDAMENTO' && sabotagedCount > 0 && (
             <section className="rounded-3xl border-2 border-rose-500/70 bg-gradient-to-r from-rose-950/75 via-rose-900/40 to-[#18121E] p-4 sm:p-5 space-y-3">
-              <div className="flex items-start gap-3">
-                <AlertTriangle className="h-6 w-6 text-rose-400 shrink-0 mt-0.5 animate-pulse" />
-                <div className="space-y-1 flex-1">
-                  <p className="text-xs font-extrabold uppercase tracking-wider text-rose-300">
-                    Alerta de Emergência • {sabotagedCount} equipamento(s) precisam de reparo!
-                  </p>
-                  <p className="text-sm text-zinc-100">
-                    Vá até as etiquetas físicas e escaneie o QR Code para reparar os equipamentos danificados:
-                  </p>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="h-6 w-6 text-rose-400 shrink-0 mt-0.5 animate-pulse" />
+                  <div className="space-y-1">
+                    <p className="text-xs font-extrabold uppercase tracking-wider text-rose-300">
+                      Alerta de Emergência • {sabotagedCount} equipamento(s) precisam de reparo!
+                    </p>
+                    <p className="text-sm text-zinc-100">
+                      Vá até o equipamento físico e leia o QR Code ou digite o código da etiqueta:
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-rose-500 hover:bg-rose-400 px-5 py-3 text-xs font-extrabold text-white shadow-lg cursor-pointer shrink-0"
+                >
+                  <Camera className="h-4 w-4" />
+                  Ler QR Code / Digitar
+                </button>
               </div>
               <div className="flex flex-wrap gap-2">
                 {game.equipments
                   .filter((e) => e.status === 'SABOTADO')
                   .map((eq) => (
-                    <Link
+                    <span
                       key={eq.gameEquipmentId}
-                      to={`/equipamento/${eq.code}`}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 px-3 py-1.5 text-xs font-extrabold text-white transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 text-xs font-extrabold text-rose-100"
                     >
-                      <Wrench className="h-3.5 w-3.5" />
-                      {eq.name} ({eq.code})
-                    </Link>
+                      <Wrench className="h-3.5 w-3.5 text-rose-300" />
+                      {eq.name}
+                    </span>
                   ))}
               </div>
             </section>
@@ -1244,17 +1257,29 @@ export function ImpostorPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* Equipments Status */}
             <section className="lg:col-span-7 rounded-3xl border border-white/[0.08] bg-[#14141F] p-5 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
                   <Wrench className="h-4 w-4 text-rose-400" />
                   Equipamentos ({game.equipments.length})
                 </h3>
-                {sabotagedCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 border border-rose-400/40 px-2.5 py-0.5 text-[11px] font-bold text-rose-200 animate-pulse">
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    {sabotagedCount} sabotado(s)!
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {sabotagedCount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 border border-rose-400/40 px-2.5 py-0.5 text-[11px] font-bold text-rose-200 animate-pulse">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {sabotagedCount} sabotado(s)
+                    </span>
+                  )}
+                  {game.status === 'EM_ANDAMENTO' && (
+                    <button
+                      type="button"
+                      onClick={() => setScannerOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 px-3 py-1.5 text-xs font-extrabold text-white cursor-pointer"
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      Ler QR / Código
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1271,25 +1296,19 @@ export function ImpostorPage() {
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-bold text-white truncate">{eq.name}</p>
-                        <p className="text-[11px] font-mono text-zinc-400">{eq.code}</p>
+                        <p className="text-[11px] text-zinc-400">
+                          {sabotaged ? 'Escaneie a etiqueta física' : 'Sistema normal'}
+                        </p>
                       </div>
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                            sabotaged
-                              ? 'bg-rose-500 text-white'
-                              : 'bg-emerald-500/20 text-emerald-300'
-                          }`}
-                        >
-                          {sabotaged ? 'SABOTADO' : 'OPERACIONAL'}
-                        </span>
-                        <Link
-                          to={`/equipamento/${eq.code}`}
-                          className="text-[11px] font-semibold text-violet-300 hover:text-violet-200 underline"
-                        >
-                          Abrir QR
-                        </Link>
-                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shrink-0 ${
+                          sabotaged
+                            ? 'bg-rose-500 text-white'
+                            : 'bg-emerald-500/20 text-emerald-300'
+                        }`}
+                      >
+                        {sabotaged ? 'SABOTADO' : 'OPERACIONAL'}
+                      </span>
                     </div>
                   );
                 })}
@@ -1363,6 +1382,14 @@ export function ImpostorPage() {
           </div>
         </div>
       )}
+      <QrScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onEquipmentCodeDetected={(code) => {
+          setScannerOpen(false);
+          navigate(`/equipamento/${encodeURIComponent(code)}`);
+        }}
+      />
     </div>
   );
 }

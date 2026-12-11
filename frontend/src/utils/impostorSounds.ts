@@ -17,13 +17,31 @@ function getAudioContext(): AudioContext | null {
 }
 
 let sharedCtx: AudioContext | null = null;
+let masterBus: GainNode | null = null;
 
 function ensureCtx(): AudioContext | null {
   if (!sharedCtx || sharedCtx.state === 'closed') {
     sharedCtx = getAudioContext();
+    masterBus = null;
   }
   if (sharedCtx && sharedCtx.state === 'suspended') {
     sharedCtx.resume().catch(() => {});
+  }
+  if (sharedCtx && !masterBus) {
+    // Compressor + ganho alto para os efeitos saírem claros e fortes na TV sem distorcer
+    const compressor = sharedCtx.createDynamicsCompressor();
+    compressor.threshold.setValueAtTime(-12, sharedCtx.currentTime);
+    compressor.knee.setValueAtTime(10, sharedCtx.currentTime);
+    compressor.ratio.setValueAtTime(6, sharedCtx.currentTime);
+    compressor.attack.setValueAtTime(0.003, sharedCtx.currentTime);
+    compressor.release.setValueAtTime(0.15, sharedCtx.currentTime);
+
+    const gain = sharedCtx.createGain();
+    gain.gain.setValueAtTime(2.6, sharedCtx.currentTime);
+
+    gain.connect(compressor);
+    compressor.connect(sharedCtx.destination);
+    masterBus = gain;
   }
   return sharedCtx;
 }
@@ -47,13 +65,13 @@ function playTone(
   if (opts.endFreq && opts.endFreq !== opts.freq) {
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.endFreq), now + opts.duration);
   }
-  const vol = opts.volume ?? 0.2;
+  const vol = Math.min(1, (opts.volume ?? 0.25) * 1.45);
   gain.gain.setValueAtTime(0.0001, now);
   gain.gain.linearRampToValueAtTime(vol, now + 0.02);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + opts.duration);
 
   osc.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(masterBus ?? ctx.destination);
   osc.start(now);
   osc.stop(now + opts.duration + 0.03);
 }

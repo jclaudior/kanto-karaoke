@@ -36,6 +36,7 @@ interface TvImpostorStageProps {
   currentSong: QueueItem | null;
   shareUrl: string;
   onDismiss: () => void;
+  onDuckMusic?: (durationMs: number) => void;
 }
 
 /**
@@ -49,6 +50,7 @@ export function TvImpostorStage({
   currentSong,
   shareUrl,
   onDismiss,
+  onDuckMusic,
 }: TvImpostorStageProps) {
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -73,29 +75,37 @@ export function TvImpostorStage({
     if (soundEnabled && prevStatus !== null) {
       if (prevStatus !== game.status) {
         if (game.status === 'EM_ANDAMENTO' && (prevStatus === 'LOBBY' || prevStatus === 'DISTRIBUINDO_PAPEIS')) {
+          onDuckMusic?.(sabotagedCount > 0 ? 2800 : 1800);
           playMatchStartSound();
           if (sabotagedCount > 0) {
             window.setTimeout(() => playSabotageAlarmSound(), 950);
           }
         } else if (game.status === 'ELIMINACAO') {
+          onDuckMusic?.(2200);
           playEliminationSound();
         } else if (game.status === 'REUNIAO') {
+          onDuckMusic?.(2000);
           playMeetingSound();
         } else if (game.status === 'RESULTADO_VOTACAO') {
+          onDuckMusic?.(2000);
           playVotingResultSound();
         } else if (game.status === 'FINALIZADA') {
+          onDuckMusic?.(2400);
           playVictorySound(game.winnerTeam);
         }
       } else if (game.status === 'EM_ANDAMENTO' && prevSabotaged !== null) {
         if (sabotagedCount > prevSabotaged) {
+          onDuckMusic?.(2000);
           playSabotageAlarmSound();
         } else if (sabotagedCount < prevSabotaged) {
+          onDuckMusic?.(1400);
           playRepairSuccessSound();
         } else if (
           prevPresence &&
           prevPresence !== presenceSignature &&
           game.equipments.some((e) => Boolean(e.repairingByUserId))
         ) {
+          onDuckMusic?.(1000);
           playEquipmentScanSound();
         }
       }
@@ -104,7 +114,7 @@ export function TvImpostorStage({
     prevStatusRef.current = game.status;
     prevSabotagedCountRef.current = sabotagedCount;
     prevPresenceSigRef.current = presenceSignature;
-  }, [game.status, game.winnerTeam, game.equipments, sabotagedCount, presenceSignature, soundEnabled]);
+  }, [game.status, game.winnerTeam, game.equipments, sabotagedCount, presenceSignature, soundEnabled, onDuckMusic]);
 
   useEffect(() => {
     const update = () => {
