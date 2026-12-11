@@ -17,10 +17,14 @@ import com.kanto.repository.UserRepository;
 import com.kanto.security.GroupAuthorizationService;
 import com.kanto.service.ActiveGameService;
 import com.kanto.service.RealtimeEventService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.*;
@@ -37,6 +41,7 @@ import java.util.stream.Collectors;
 @Service
 public class ImpostorGameService {
 
+    private static final Logger log = LoggerFactory.getLogger(ImpostorGameService.class);
     private static final long EMERGENCY_MEETING_COOLDOWN_SECONDS = 180L; // 3 minutos
 
     private static final List<ImpostorGameStatus> ACTIVE_STATUSES = List.of(
@@ -76,6 +81,7 @@ public class ImpostorGameService {
     private final ImpostorEquipmentService equipmentService;
     private final RealtimeEventService realtimeEventService;
     private final ActiveGameService activeGameService;
+    private final TransactionTemplate transactionTemplate;
 
     public ImpostorGameService(
             ImpostorGameRepository gameRepository,
@@ -97,7 +103,8 @@ public class ImpostorGameService {
             ImpostorWordBank wordBank,
             ImpostorEquipmentService equipmentService,
             RealtimeEventService realtimeEventService,
-            ActiveGameService activeGameService
+            ActiveGameService activeGameService,
+            PlatformTransactionManager transactionManager
     ) {
         this.gameRepository = gameRepository;
         this.playerRepository = playerRepository;
@@ -119,6 +126,7 @@ public class ImpostorGameService {
         this.equipmentService = equipmentService;
         this.realtimeEventService = realtimeEventService;
         this.activeGameService = activeGameService;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     // ===== Scheduled & Lazy Recovery for Sabotages and Phase Timers =====
@@ -132,9 +140,10 @@ public class ImpostorGameService {
 
         for (Long gameId : dueGameIds) {
             try {
-                processSingleGameDueTransitions(gameId);
-            } catch (Exception ignored) {
-                // Next tick will retry safely
+                // Usa TransactionTemplate explicitamente para evitar self-invocation bypass do @Transactional!
+                transactionTemplate.executeWithoutResult(status -> processSingleGameDueTransitions(gameId));
+            } catch (Exception ex) {
+                log.warn("Falha ao processar transição automática do jogo Impostor {}: {}", gameId, ex.getMessage());
             }
         }
     }
@@ -145,10 +154,27 @@ public class ImpostorGameService {
         if (game == null || game.getStatus() == ImpostorGameStatus.FINALIZADA || game.getStatus() == ImpostorGameStatus.CANCELADA) {
             return;
         }
+        ImpostorGameStatus beforeStatus = game.getStatus();
         boolean changed = applyDueTransitionsInternal(game, Instant.now());
         if (changed) {
             ImpostorPublicGameState state = buildPublicState(game);
-            publishImpostor("IMPOSTOR_STATE_UPDATED", game, "Estado da partida atualizado.", state);
+            String eventType = switch (game.getStatus()) {
+                case REUNIAO -> "IMPOSTOR_MEETING_STARTED";
+                case VOTACAO -> "IMPOSTOR_VOTING_STARTED";
+                case RESULTADO_VOTACAO -> "IMPOSTOR_VOTING_RESULT";
+                case FINALIZADA -> "IMPOSTOR_GAME_FINISHED";
+                default -> beforeStatus == ImpostorGameStatus.EM_ANDAMENTO
+                        ? "IMPOSTOR_SABOTAGE_ACTIVATED"
+                        : "IMPOSTOR_STATE_UPDATED";
+            };
+            String message = switch (game.getStatus()) {
+                case REUNIAO -> "Reunião iniciada! Novas palavras distribuídas.";
+                case VOTACAO -> "Discussão encerrada! Votação secreta aberta!";
+                case RESULTADO_VOTACAO -> "Votação encerrada! Confira o resultado.";
+                case FINALIZADA -> "Partida finalizada!";
+                default -> "Estado da partida atualizado.";
+            };
+            publishImpostor(eventType, game, message, state);
         }
     }
 

@@ -224,6 +224,25 @@ export function ImpostorPage() {
     return () => window.clearInterval(id);
   }, [game?.phaseEndsAt, game?.emergencyMeetingAvailableAt]);
 
+  // Fallback de sincronização automática se o timer da fase zerar e o evento WebSocket atrasar
+  useEffect(() => {
+    if (!game?.phaseEndsAt) return;
+    if (
+      game.status !== 'ELIMINACAO' &&
+      game.status !== 'REUNIAO' &&
+      game.status !== 'VOTACAO' &&
+      game.status !== 'RESULTADO_VOTACAO'
+    ) {
+      return;
+    }
+    const msRemaining = new Date(game.phaseEndsAt).getTime() - Date.now();
+    const waitMs = Math.max(1200, msRemaining + 1200);
+    const timer = window.setTimeout(() => {
+      loadAll().catch(() => {});
+    }, waitMs);
+    return () => window.clearTimeout(timer);
+  }, [game?.gameId, game?.status, game?.phaseEndsAt, loadAll]);
+
   const handleCreateGame = async (e: React.FormEvent) => {
     e.preventDefault();
     setActing(true);

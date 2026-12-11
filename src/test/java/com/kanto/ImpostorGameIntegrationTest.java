@@ -7,6 +7,7 @@ import com.kanto.impostor.repository.ImpostorGameEquipmentRepository;
 import com.kanto.impostor.repository.ImpostorGameRepository;
 import com.kanto.impostor.repository.ImpostorSecretWordRepository;
 import com.kanto.impostor.repository.ImpostorWordUsageRepository;
+import com.kanto.impostor.service.ImpostorGameService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,6 +55,9 @@ class ImpostorGameIntegrationTest {
 
     @Autowired
     private ImpostorWordUsageRepository wordUsageRepository;
+
+    @Autowired
+    private ImpostorGameService impostorGameService;
 
     @Test
     void fullImpostorLifecycle_Roles_Infection_SabotageRecovery_Repair_EliminationWithoutOwnerLeak_WordRenewal_Voting_AndCrewmateVictory() throws Exception {
@@ -546,6 +550,40 @@ class ImpostorGameIntegrationTest {
         mockMvc.perform(post("/api/groups/{id}/impostor/games/{gameId}/emergency-meeting", groupId, gameId)
                         .session(admin.session()))
                 .andExpect(status().isBadRequest());
+
+        // Verify @Scheduled automatic transition works via TransactionTemplate:
+        // Expire REUNIAO -> processAllDueTransitions() MUST advance automatically to VOTACAO!
+        ImpostorGame g1 = gameRepository.findById(gameId).orElseThrow();
+        g1.setPhaseEndsAt(Instant.now().minusSeconds(2));
+        gameRepository.saveAndFlush(g1);
+        impostorGameService.processAllDueTransitions();
+
+        mockMvc.perform(get("/api/groups/{id}/impostor/games/{gameId}", groupId, gameId)
+                        .session(admin.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("VOTACAO"));
+
+        // Expire VOTACAO -> processAllDueTransitions() MUST conclude voting automatically -> RESULTADO_VOTACAO!
+        ImpostorGame g2 = gameRepository.findById(gameId).orElseThrow();
+        g2.setPhaseEndsAt(Instant.now().minusSeconds(2));
+        gameRepository.saveAndFlush(g2);
+        impostorGameService.processAllDueTransitions();
+
+        mockMvc.perform(get("/api/groups/{id}/impostor/games/{gameId}", groupId, gameId)
+                        .session(admin.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RESULTADO_VOTACAO"));
+
+        // Expire RESULTADO_VOTACAO -> processAllDueTransitions() MUST resume EM_ANDAMENTO automatically!
+        ImpostorGame g3 = gameRepository.findById(gameId).orElseThrow();
+        g3.setPhaseEndsAt(Instant.now().minusSeconds(2));
+        gameRepository.saveAndFlush(g3);
+        impostorGameService.processAllDueTransitions();
+
+        mockMvc.perform(get("/api/groups/{id}/impostor/games/{gameId}", groupId, gameId)
+                        .session(admin.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("EM_ANDAMENTO"));
     }
 
     private RegisteredUser register(String displayName, String username, String password) throws Exception {

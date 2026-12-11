@@ -308,6 +308,17 @@ export function TvPage() {
     },
   });
 
+  // Fallback automático na TV se uma fase cronometrada do Impostor expirar
+  useEffect(() => {
+    if (!impostorState?.phaseEndsAt) return;
+    const msRemaining = new Date(impostorState.phaseEndsAt).getTime() - Date.now();
+    const waitMs = Math.max(1200, msRemaining + 1200);
+    const timer = window.setTimeout(() => {
+      loadImpostorState().catch(() => {});
+    }, waitMs);
+    return () => window.clearTimeout(timer);
+  }, [impostorState?.gameId, impostorState?.status, impostorState?.phaseEndsAt, loadImpostorState]);
+
   const configuredTransitionRef = useRef<number>(10);
   configuredTransitionRef.current = group?.settings.songTransitionSeconds ?? 10;
 
